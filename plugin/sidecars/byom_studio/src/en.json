@@ -272,6 +272,7 @@
   "outbound_proxy.title": "Outbound proxy",
   "provider.account_id_label": "Account ID (replaces {token})",
   "provider.account_id_placeholder": "Account ID",
+  "provider.account_unavailable": "Unavailable account: {id}",
   "provider.add_btn": "Add provider",
   "provider.add_desc": "Pick a preset or scan local runtimes, then enter its Base URL and API key.",
   "provider.add_header": "Add header",

@@ -272,6 +272,7 @@
   "outbound_proxy.title": "出站代理",
   "provider.account_id_label": "账号 ID（替换 {token}）",
   "provider.account_id_placeholder": "账号 ID",
+  "provider.account_unavailable": "账号不可用：{id}",
   "provider.add_btn": "添加服务商",
   "provider.add_desc": "选择预设或扫描本地运行时，然后填写 Base URL 和 API 密钥。",
   "provider.add_header": "添加请求头",

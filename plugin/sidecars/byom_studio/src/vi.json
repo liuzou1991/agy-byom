@@ -272,6 +272,7 @@
   "outbound_proxy.title": "Proxy kết nối ra ngoài",
   "provider.account_id_label": "Account ID (thay cho {token})",
   "provider.account_id_placeholder": "Account ID",
+  "provider.account_unavailable": "Tài khoản không khả dụng: {id}",
   "provider.add_btn": "Thêm provider",
   "provider.add_desc": "Chọn một preset hoặc quét runtime cục bộ, sau đó nhập Base URL và API key.",
   "provider.add_header": "Thêm header",

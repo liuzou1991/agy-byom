@@ -2188,6 +2188,7 @@ const I18N = {
     "outbound_proxy.title": "Outbound proxy",
     "provider.account_id_label": "Account ID (replaces {token})",
     "provider.account_id_placeholder": "Account ID",
+    "provider.account_unavailable": "Unavailable account: {id}",
     "provider.add_btn": "Add provider",
     "provider.add_desc": "Pick a preset or scan local runtimes, then enter its Base URL and API key.",
     "provider.add_header": "Add header",
@@ -2827,6 +2828,7 @@ const I18N = {
     "outbound_proxy.title": "Proxy kết nối ra ngoài",
     "provider.account_id_label": "Account ID (thay cho {token})",
     "provider.account_id_placeholder": "Account ID",
+    "provider.account_unavailable": "Tài khoản không khả dụng: {id}",
     "provider.add_btn": "Thêm provider",
     "provider.add_desc": "Chọn một preset hoặc quét runtime cục bộ, sau đó nhập Base URL và API key.",
     "provider.add_header": "Thêm header",
@@ -3466,6 +3468,7 @@ const I18N = {
     "outbound_proxy.title": "出站代理",
     "provider.account_id_label": "账号 ID（替换 {token}）",
     "provider.account_id_placeholder": "账号 ID",
+    "provider.account_unavailable": "账号不可用：{id}",
     "provider.add_btn": "添加服务商",
     "provider.add_desc": "选择预设或扫描本地运行时，然后填写 Base URL 和 API 密钥。",
     "provider.add_header": "添加请求头",
@@ -5642,6 +5645,9 @@ function renderProviders() {
       '<div class="field"><label>' + esc(t('provider.chatgpt_account')) + '</label>' +
         '<select class="p-account">' +
           '<option value="" ' + (!p.accountId ? 'selected' : '') + '>' + esc(t('provider.pool_all')) + '</option>' +
+          // A missing pin must survive unrelated edits, not silently select the pool.
+          (isOAuth && p.accountId && !accounts.some((a) => a.id === p.accountId)
+            ? '<option value="' + esc(p.accountId) + '" selected disabled>' + esc(t('provider.account_unavailable', { id: p.accountId })) + '</option>' : '') +
           accounts.map((a) => '<option value="' + esc(a.id) + '" ' + (p.accountId === a.id ? 'selected' : '') + '>' + esc(chatGPTAccountName(a)) + '</option>').join('') +
         '</select>' +
       '</div>'
@@ -7530,7 +7536,8 @@ function init() {
     btn.disabled = true;
     btn.textContent = t('common.fetching');
     try {
-      const pinned = state.config.providers.find((p) => p.id === 'chatgpt-sub')?.accountId;
+      const original = state.config.providers.find((p) => p.id === 'chatgpt-sub');
+      const pinned = original?.accountId, auth = original?.auth;
       const res = await api('/api/chatgpt/models', 'POST', pinned ? { accountId: pinned } : {});
       if (!res.ok) throw new Error(res.error || 'Failed to fetch models');
       const list = res.models || [];
@@ -7539,6 +7546,7 @@ function init() {
       const defaultCtx = isCodex ? 272000 : 400000;
       const idx = state.config.providers.findIndex((p) => p.id === 'chatgpt-sub');
       const existing = idx >= 0 ? state.config.providers[idx] : null;
+      if (existing?.auth !== auth || (existing?.accountId || '') !== (pinned || '')) return;
       const existingById = new Map((existing?.models || []).map((m) => [m.id, m]));
       const batchUsed = new Set();
       for (const m of existing?.models || []) {

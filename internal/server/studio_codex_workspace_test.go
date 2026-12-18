@@ -45,6 +45,7 @@ const sidecar = { fetch: async (path, opts) => {
     if (conflict) { code = 409; data = { conflict: true, status }; }
     else data.status = { startedAt: 'ours' };
   } else if (path === '/api/chatgpt/signin/status') data.status = status;
+  else if (path === '/api/chatgpt/models') data.models = [{ id: 'b-only' }];
   else if (path === '/api/chatgpt/import-codex') data.account = status.account;
   return { status: code, ok: code === 200, json: async () => data };
 } };
@@ -76,6 +77,13 @@ for (const lang of ['en', 'zh', 'vi']) {
   assert.ok(accounts.includes('cgpt-label" data-id="' + a.id + '"'));
   assert.ok(providers.includes('value="' + b.id + '" selected>' + nameB));
   assert.ok(ctx.providerKindLabel(state.config.providers[0]).includes(nameB));
+  state.overview.chatgptAccounts = [a];
+  ctx.renderProviders();
+  const options = el('#providers-list').innerHTML.match(/<select class="p-account">(.*?)<\/select>/)[1];
+  assert.ok(options.includes('value="' + b.id + '" selected disabled>' + t('provider.account_unavailable', { id: b.id })));
+  assert.doesNotMatch(options, /value="" selected/);
+  assert.equal(state.config.providers[0].accountId, b.id);
+  state.overview.chatgptAccounts = rows;
   assert.equal(chatGPTAccountName(legacy), 'user@example.test · Team · #123456');
 }
 const confirm = () => el('#confirm-ok').listeners.click();
@@ -124,7 +132,11 @@ async function run() {
   assert.equal(messages.pop()[0], t('account.workspace_added', { name: nameB }));
   const fetchModels = el('#btn-chatgpt-models');
   state.config.providers[0].id = 'chatgpt-sub';
-  await fetchModels.onclick({ currentTarget: fetchModels });
+  pending = fetchModels.onclick({ currentTarget: fetchModels });
+  state.config.providers[0].accountId = a.id;
+  await pending;
+  assert.equal(state.config.providers[0].models.length, 0);
+  assert.equal(state.config.providers[0].accountId, a.id);
   assert.deepEqual(calls.pop(), ['/api/chatgpt/models', 'POST', { accountId: b.id }]);
   const importer = el('#btn-chatgpt-import-codex');
   status.account = { ...b, updatedExisting: true };

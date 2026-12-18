@@ -3723,6 +3723,9 @@ function renderProviders() {
       '<div class="field"><label>' + esc(t('provider.chatgpt_account')) + '</label>' +
         '<select class="p-account">' +
           '<option value="" ' + (!p.accountId ? 'selected' : '') + '>' + esc(t('provider.pool_all')) + '</option>' +
+          // A missing pin must survive unrelated edits, not silently select the pool.
+          (isOAuth && p.accountId && !accounts.some((a) => a.id === p.accountId)
+            ? '<option value="' + esc(p.accountId) + '" selected disabled>' + esc(t('provider.account_unavailable', { id: p.accountId })) + '</option>' : '') +
           accounts.map((a) => '<option value="' + esc(a.id) + '" ' + (p.accountId === a.id ? 'selected' : '') + '>' + esc(chatGPTAccountName(a)) + '</option>').join('') +
         '</select>' +
       '</div>'
@@ -5611,7 +5614,8 @@ function init() {
     btn.disabled = true;
     btn.textContent = t('common.fetching');
     try {
-      const pinned = state.config.providers.find((p) => p.id === 'chatgpt-sub')?.accountId;
+      const original = state.config.providers.find((p) => p.id === 'chatgpt-sub');
+      const pinned = original?.accountId, auth = original?.auth;
       const res = await api('/api/chatgpt/models', 'POST', pinned ? { accountId: pinned } : {});
       if (!res.ok) throw new Error(res.error || 'Failed to fetch models');
       const list = res.models || [];
@@ -5620,6 +5624,7 @@ function init() {
       const defaultCtx = isCodex ? 272000 : 400000;
       const idx = state.config.providers.findIndex((p) => p.id === 'chatgpt-sub');
       const existing = idx >= 0 ? state.config.providers[idx] : null;
+      if (existing?.auth !== auth || (existing?.accountId || '') !== (pinned || '')) return;
       const existingById = new Map((existing?.models || []).map((m) => [m.id, m]));
       const batchUsed = new Set();
       for (const m of existing?.models || []) {
