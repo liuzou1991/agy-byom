@@ -441,7 +441,7 @@ func TestChatGPTWorkspaceCLI(t *testing.T) {
 		t.Fatalf("reimport changed identity or lost label: %+v", again)
 	}
 	out = run("status")
-	for _, want := range []string{a.ID, b.ID, "研发部 · u@example.org · team · #" + a.WorkspaceTag, "u@example.org · team · #" + b.WorkspaceTag, "Unpinned"} {
+	for _, want := range []string{a.ID, b.ID, "研发部 · u@example.org · team · #" + a.WorkspaceTag, "u@example.org · team · #" + b.WorkspaceTag, "Unpinned", "only to this provider", "Global fallback"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("status missing %q: %s", want, out)
 		}
@@ -479,6 +479,10 @@ func TestChatGPTWorkspaceDisplay(t *testing.T) {
 	a.WorkspaceMissing = true
 	if got := chatGPTAccountDisplay(a); !strings.Contains(got, "login --account row") {
 		t.Fatalf("missing workspace did not offer targeted sign-in: %s", got)
+	}
+	a.WorkspaceMemberMissing = true
+	if got := chatGPTAccountDisplay(a); strings.Contains(got, "--account") || !strings.Contains(got, "separate account") {
+		t.Fatalf("unknown member must not offer targeted sign-in: %s", got)
 	}
 }
 

@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,6 +23,24 @@ func workspaceLoginFile(t *testing.T, member, workspace, token string) string {
 	})
 }
 
+func signInWorkspace(t *testing.T, m *SIWCManager, target string) (AccountSummary, error) {
+	t.Helper()
+	return m.StartSignInWithMode(t.Context(), target, false, AuthModeCodex, func(raw string) error {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return err
+		}
+		if u.Query().Has("prompt") {
+			t.Error("changed the default OAuth prompt")
+		}
+		resp, err := http.Get(q2callback(u.Query()))
+		if err != nil {
+			return err
+		}
+		return resp.Body.Close()
+	})
+}
+
 func TestCodexWorkspaceOAuthAndImport(t *testing.T) {
 	issuer := newCodexTestIssuer(t)
 	m, path := newPoolManager(t)
@@ -31,20 +50,7 @@ func TestCodexWorkspaceOAuthAndImport(t *testing.T) {
 		issuer.mu.Lock()
 		issuer.workspaceID = workspace
 		issuer.mu.Unlock()
-		return m.StartSignInWithMode(t.Context(), target, false, AuthModeCodex, func(raw string) error {
-			u, err := url.Parse(raw)
-			if err != nil {
-				return err
-			}
-			if u.Query().Has("prompt") {
-				t.Error("changed the default OAuth prompt")
-			}
-			resp, err := http.Get(q2callback(u.Query()))
-			if err != nil {
-				return err
-			}
-			return resp.Body.Close()
-		})
+		return signInWorkspace(t, m, target)
 	}
 	a, err := login("workspace-a", "")
 	if err != nil || a.UpdatedExisting || !a.Active || a.WorkspaceName != "Test Workspace" {
@@ -137,6 +143,64 @@ func TestCodexWorkspaceLegacyAndModes(t *testing.T) {
 	}
 	if _, err := resolveLoginRow([]Account{in, in}, in, ""); err == nil {
 		t.Fatal("ambiguous duplicate silently updated")
+	}
+}
+
+func TestCodexWorkspaceUnidentifiedGrant(t *testing.T) {
+	issuer := newCodexTestIssuer(t)
+	m, path := newPoolManager(t)
+	m.SetIssuerForTest(issuer.srv.URL)
+	m.SetCodexCallbackAddrForTest("127.0.0.1:0")
+	old, err := m.ImportCodexAuthFile(writeCodexAuthFile(t, t.TempDir(), map[string]any{"access_token": "opaque-secret"}))
+	if err != nil || !old.WorkspaceMemberMissing || !old.WorkspaceMissing {
+		t.Fatalf("opaque import: %+v %v", old, err)
+	}
+	if _, err := signInWorkspace(t, m, old.ID); err != errMemberUnknown {
+		t.Fatalf("expected recovery instructions, got %v", err)
+	}
+	var warning bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&warning)
+	added, err := signInWorkspace(t, m, "")
+	if err != nil || added.ID == old.ID || added.UpdatedExisting || added.Active || added.WorkspaceMemberMissing {
+		t.Fatalf("independent login: %+v %v", added, err)
+	}
+	if !strings.Contains(warning.String(), "pins") || strings.Contains(warning.String(), "opaque-secret") {
+		t.Fatal("missing or unsafe legacy login warning")
+	}
+	updated, err := signInWorkspace(t, m, "")
+	if err != nil || !updated.UpdatedExisting || updated.ID != added.ID {
+		t.Fatal("failed to update the identified login")
+	}
+	rows := readStoreAccounts(t, path)
+	if len(rows) != 2 || rows[0].ID != old.ID || !rows[0].Active || rows[0].AccessToken != "opaque-secret" || !unidentifiedCodexGrant(rows[0]) {
+		t.Fatal("unidentified login or its pin changed")
+	}
+}
+
+func TestCodexWorkspaceUncertainMatches(t *testing.T) {
+	old := Account{ID: "old", AuthMode: AuthModeCodex, AccessToken: "opaque", RefreshToken: "original"}
+	in := poolAccount("new", 1, false, time.Now())
+	for _, partial := range []Account{
+		{ChatGPTAccountID: in.ChatGPTAccountID},
+		{Subject: in.Subject},
+		{Subject: in.Subject, AccessToken: old.AccessToken},
+		{Subject: in.Subject, ChatGPTAccountID: in.ChatGPTAccountID, AccessToken: old.AccessToken},
+		{Subject: in.Subject, ChatGPTAccountID: in.ChatGPTAccountID, RefreshToken: old.RefreshToken},
+	} {
+		partial.AuthMode = AuthModeCodex
+		if _, err := resolveLoginRow([]Account{old}, partial, ""); err == nil {
+			t.Error("accepted incomplete identity or shared credentials")
+		}
+	}
+	old.ChatGPTAccountID = in.ChatGPTAccountID
+	for _, target := range []string{"", old.ID} {
+		if _, err := resolveLoginRow([]Account{old}, in, target); err != errMemberUnknown {
+			t.Errorf("missing member, target %q: %v", target, err)
+		}
+	}
+	if !summarize(old).WorkspaceMemberMissing || summarize(Account{}).WorkspaceMemberMissing {
+		t.Fatal("missing member should be flagged only for Codex")
 	}
 }
 

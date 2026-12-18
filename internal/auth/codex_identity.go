@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -15,6 +16,7 @@ import (
 var (
 	errWorkspaceMismatch  = errors.New("ChatGPT member or workspace does not match the selected account; sign in to the original workspace")
 	errWorkspaceAmbiguous = errors.New("cannot uniquely identify the ChatGPT workspace; reauthorize the matching account instead of replacing another login")
+	errMemberUnknown      = errors.New("cannot verify the original Codex member; sign in without selecting an account to add a separate login. If blocked, check pins and remove the old login only after confirming it is unused")
 )
 
 // Only explicit account IDs describe the selected workspace. In particular,
@@ -50,10 +52,18 @@ func codexRowID(a Account) (string, error) {
 	return "chatgpt-codex-" + subjectHash(key)[:32], nil
 }
 
+func unidentifiedCodexGrant(a Account) bool {
+	return normalizeAuthMode(a.AuthMode) == AuthModeCodex && a.Subject == "" && a.ChatGPTAccountID == ""
+}
+
 // Resolve before mutating any row. A directed reauthorization may fill in a
 // legacy row's missing workspace, but cannot move a known binding to another
 // team or silently fall back to creating a row after concurrent removal.
 func resolveLoginRow(rows []Account, in Account, target string) (int, error) {
+	ambiguous := errWorkspaceAmbiguous
+	if target != "" && in.AuthMode == AuthModeCodex {
+		ambiguous = errors.New("cannot safely reauthorize this Codex login; check account pins and remove only confirmed duplicates before signing in again")
+	}
 	match := -1
 	for i, row := range rows {
 		directed := target != "" && target == row.ID
@@ -65,6 +75,18 @@ func resolveLoginRow(rows []Account, in Account, target string) (int, error) {
 		}
 		sameMember := in.Subject != "" && in.Subject == row.Subject
 		if in.AuthMode == AuthModeCodex {
+			if directed && row.Subject == "" {
+				return -1, errMemberUnknown
+			}
+			// An unidentified grant cannot claim a new member/workspace pair.
+			// Shared credentials are not independent, even if metadata changed.
+			if unidentifiedCodexGrant(row) && in.Subject != "" {
+				if in.ChatGPTAccountID == "" || (in.AccessToken != "" && in.AccessToken == row.AccessToken) ||
+					(in.RefreshToken != "" && in.RefreshToken == row.RefreshToken) {
+					return -1, errMemberUnknown
+				}
+				continue
+			}
 			if (row.Subject != "" && in.Subject != "" && !sameMember) ||
 				(row.ChatGPTAccountID != "" && in.ChatGPTAccountID != "" && row.ChatGPTAccountID != in.ChatGPTAccountID) {
 				if directed {
@@ -77,7 +99,10 @@ func resolveLoginRow(rows []Account, in Account, target string) (int, error) {
 				// same-subject rebind of an old row without a workspace ID.
 				sameGrant := in.AccessToken != "" && in.AccessToken == row.AccessToken && row.ChatGPTAccountID == in.ChatGPTAccountID
 				if !sameGrant && !(directed && sameMember && row.ChatGPTAccountID == "" && in.ChatGPTAccountID != "") {
-					return -1, errWorkspaceAmbiguous
+					if row.Subject == "" {
+						return -1, errMemberUnknown
+					}
+					return -1, ambiguous
 				}
 			}
 		} else if !sameMember {
@@ -87,7 +112,7 @@ func resolveLoginRow(rows []Account, in Account, target string) (int, error) {
 			continue
 		}
 		if match >= 0 || (target != "" && !directed) {
-			return -1, errWorkspaceAmbiguous
+			return -1, ambiguous
 		}
 		match = i
 	}
@@ -115,6 +140,7 @@ func (m *SIWCManager) saveLogin(ctx context.Context, in Account, target string) 
 	if err != nil {
 		return AccountSummary{}, err
 	}
+	unmatched := false
 	if i >= 0 {
 		old := doc.Accounts[i]
 		in.ID, in.Active, in.Disabled, in.Priority = old.ID, old.Active, old.Disabled, old.Priority
@@ -136,6 +162,9 @@ func (m *SIWCManager) saveLogin(ctx context.Context, in Account, target string) 
 			if row.ID == in.ID {
 				return AccountSummary{}, errWorkspaceAmbiguous
 			}
+			if in.AuthMode == AuthModeCodex && unidentifiedCodexGrant(row) {
+				unmatched = true
+			}
 			if row.Active {
 				in.Active = false
 			}
@@ -145,6 +174,9 @@ func (m *SIWCManager) saveLogin(ctx context.Context, in Account, target string) 
 	}
 	if err := m.writeStoreLocked(doc); err != nil {
 		return AccountSummary{}, err
+	}
+	if unmatched {
+		log.Print("[codex] Added a separate login. An old login with unknown member and workspace was left unchanged; check for duplicates and review account pins.")
 	}
 	out := m.summarizeWithPool(in)
 	out.UpdatedExisting = i >= 0

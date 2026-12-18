@@ -92,6 +92,9 @@ type Account struct {
 
 // AccountSummary is the public, secret-free view returned by API/CLI/UI.
 type AccountSummary struct {
+	// A workspace ID alone cannot establish which member to reauthorize.
+	WorkspaceMemberMissing bool `json:"workspaceMemberMissing,omitempty"`
+
 	WorkspaceLabel   string    `json:"workspaceLabel,omitempty"`
 	WorkspaceName    string    `json:"workspaceName,omitempty"`
 	WorkspaceTag     string    `json:"workspaceTag,omitempty"`
@@ -485,6 +488,9 @@ func (m *SIWCManager) runSignIn(loginCtx context.Context, existingID string, rec
 		}
 		if normalizeAuthMode(existing.AuthMode) != mode {
 			return AccountSummary{}, errWorkspaceMismatch
+		}
+		if mode == AuthModeCodex && existing.Subject == "" {
+			return AccountSummary{}, errMemberUnknown
 		}
 	}
 
@@ -1747,6 +1753,7 @@ func summarize(a Account) AccountSummary {
 	if out.AuthMode == AuthModeCodex {
 		out.WorkspaceName, out.WorkspaceLabel = a.WorkspaceName, a.WorkspaceLabel
 		out.WorkspaceMissing = a.ChatGPTAccountID == ""
+		out.WorkspaceMemberMissing = a.Subject == ""
 		out.WorkspaceTag = subjectHash(a.ID)[:8]
 	}
 	return out

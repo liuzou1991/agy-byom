@@ -29,7 +29,8 @@ const member = { email: 'user@example.test', authMode: 'codex', planType: 'Team'
 const a = { ...member, id: 'chatgpt-codex-local-A', workspaceLabel: 'A<"&>', workspaceName: 'Ignored', workspaceTag: '5F1A03' };
 const b = { ...member, id: 'chatgpt-codex-local-B', workspaceName: 'Beta', workspaceTag: '5F1A04' };
 const legacy = { ...member, id: 'legacy', workspaceTag: '123456', workspaceMissing: true };
-const rows = [a, b, legacy];
+const opaque = { ...legacy, id: 'opaque', workspaceMemberMissing: true };
+const rows = [a, b, legacy, opaque];
 const button = (selector, row) => el(selector + ':' + row.id);
 el('#chatgpt-accounts').querySelectorAll = selector => rows.map(row => {
   const btn = button(selector, row);
@@ -69,6 +70,8 @@ for (const lang of ['en', 'zh', 'vi']) {
     assert.ok(!text.includes(a.workspaceLabel) && !text.includes(a.workspaceName));
   }
   assert.ok(accounts.includes(I18N[lang]['account.workspace_missing']));
+  assert.ok(accounts.includes(I18N[lang]['account.member_missing']));
+  assert.ok(!accounts.includes('cgpt-reauth" data-id="opaque"'));
   assert.ok(accounts.includes('cgpt-reauth" data-id="legacy"'));
   assert.ok(accounts.includes('cgpt-label" data-id="' + a.id + '"'));
   assert.ok(providers.includes('value="' + b.id + '" selected>' + nameB));

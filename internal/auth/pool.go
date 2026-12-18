@@ -332,6 +332,7 @@ func effectivePriority(a Account, idx int) int {
 // SelectPoolCandidate picks the next usable account for a model and returns
 // its (possibly refreshed) token. preferredAccountID pins the provider to one
 // account (no rotation); excludeIDs skips accounts already tried this request.
+// The router may still fall back to another provider under the global policy.
 func (m *SIWCManager) SelectPoolCandidate(ctx context.Context, preferredAccountID, model string, excludeIDs map[string]bool) (TokenInfo, error) {
 	m.mu.Lock()
 	doc, err := m.readStoreLocked()

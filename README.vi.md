@@ -348,9 +348,11 @@ agy-byom chatgpt label --account "$ID" --label "Kỹ thuật"
 # agy-byom chatgpt login --account "$ID"             # chỉ ủy quyền lại mục này
 ```
 
-Mục mới được bật và thêm vào cuối pool, không làm mất tài khoản đã ghim cho provider. **Pool không ghim tài khoản không đảm bảo cách ly giữa các không gian.** Khi xoay vòng hoặc thử lại, ngữ cảnh cuộc trò chuyện có thể được gửi sang Team khác. Để cách ly, ghim provider bằng `agy-byom chatgpt models --add --sync --account "$ID"` hoặc tắt các mục khác. `chatgpt use` chỉ đổi tài khoản đang hoạt động; chạy `chatgpt models --add` mà không có `--account` sẽ đưa provider về chế độ pool.
+Mục mới được bật và thêm vào cuối pool. Nếu không ghim, việc xoay vòng hoặc thử lại có thể gửi lịch sử trò chuyện sang không gian khác. `agy-byom chatgpt models --add --sync --account "$ID"` chỉ ghim tài khoản cho **provider này**. `chatgpt use` chỉ đổi tài khoản đang hoạt động; chạy `chatgpt models --add` mà không có `--account` sẽ đưa provider về chế độ pool.
 
-Nếu mục cũ thiếu ID không gian làm việc, hãy ủy quyền lại mục đó và chọn đúng không gian ban đầu. Nếu ID đã biết không khớp, quá trình cập nhật sẽ dừng. Hãy thêm lại các mục từng bị ghi đè và không dùng chung kho tài khoản với gateway phiên bản cũ.
+**Ghim tài khoản không đảm bảo cách ly toàn cục.** Ví dụ, sau lỗi 429, gateway có thể chuyển sang provider khác đã ghim vào Team khác. Để giới hạn nơi nhận hội thoại, hãy tắt dự phòng toàn cục (`routing.fallbackEnabled: false`) và kiểm tra các provider khác cùng các tuyến tự động. Chỉ xóa thứ tự dự phòng là chưa đủ.
+
+Nếu biết thành viên nhưng mục cũ thiếu ID không gian làm việc, hãy ủy quyền lại và chọn đúng không gian ban đầu. Nếu danh tính đã biết không khớp, quá trình cập nhật sẽ dừng. Nếu chưa xác định được thành viên, hãy chọn **Thêm tài khoản** để đăng nhập với đầy đủ thông tin thay vì ghi đè mục cũ. Kiểm tra ID mới và tài khoản đã ghim trước khi xóa mục cũ. Nếu mục cũ đã có cùng ID không gian nhưng thiếu thành viên, đăng nhập vẫn có thể bị chặn. Kiểm tra tài khoản đã ghim và chỉ xóa mục cũ nếu không còn dùng, rồi thử lại. Không dùng chung kho tài khoản với gateway phiên bản cũ.
 
 ## Proxy cho kết nối ra ngoài (tùy chọn)
 

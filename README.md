@@ -348,9 +348,11 @@ agy-byom chatgpt label --account "$ID" --label "Engineering"
 # agy-byom chatgpt login --account "$ID"             # reauthorize this entry only
 ```
 
-New entries join the end of the pool enabled, without changing an existing provider pin. **An unpinned pool does not isolate workspaces.** Rotation or retries may send conversation history to another Team. Pin the provider with `agy-byom chatgpt models --add --sync --account "$ID"` or disable other entries. `chatgpt use` only changes the active account; running `chatgpt models --add` without `--account` returns the provider to pool mode.
+New entries join the pool enabled. An unpinned pool can send conversation history to another workspace on rotation or retry. `agy-byom chatgpt models --add --sync --account "$ID"` pins **only this provider** to one account. `chatgpt use` changes the active account, not the pin; `chatgpt models --add` without `--account` restores pool mode.
 
-For an older entry missing its workspace ID, reauthorize that entry and select its original workspace. A known workspace mismatch stops the update. Add any previously overwritten logins again; do not share the account store with an older gateway.
+**A pin is not a global isolation policy.** For example, after a 429 the gateway can fall back to another enabled provider pinned to a different Team. To restrict where conversations go, disable global fallback (`routing.fallbackEnabled: false`) and review other providers and automatic routes. Clearing the fallback order alone is not enough.
+
+If an older entry has a known member but no workspace ID, reauthorize it and select its original workspace. A known mismatch stops the update. If the member is unknown, use **Add account** with a fully identified login instead of overwriting the old entry. Check the new ID and provider pins before retiring the old entry. If the old entry already names the same workspace but lacks a member, sign-in can still be blocked. Verify its pins and remove it only if unused, then sign in again. Do not share the store with an older gateway.
 
 ## Optional outbound proxy
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"agy-byom/internal/auth"
+	"agy-byom/internal/config"
 )
 
 func TestCodexWorkspaceProxy(t *testing.T) {
@@ -35,13 +36,15 @@ func TestCodexWorkspaceProxy(t *testing.T) {
 		name       string
 		pin        string
 		limitA     bool
+		fallback   bool
 		wantCalls  []string
 		wantServed []string // empty ID means the pinned request must return 429
 	}{
-		{"round robin", "", false, []string{a, b, a}, []string{a, b, a}},
-		{"pin inactive workspace", b, false, []string{b}, []string{b}},
-		{"pin never crosses workspaces", a, true, []string{a}, []string{"", ""}},
-		{"failover and cooldown", "", true, []string{a, b, b}, []string{b, b}},
+		{"round robin", "", false, false, []string{a, b, a}, []string{a, b, a}},
+		{"pin inactive workspace", b, false, false, []string{b}, []string{b}},
+		{"pin prevents rotation within one provider", a, true, false, []string{a}, []string{"", ""}},
+		{"global fallback respects each provider's own pin", a, true, true, []string{a, b}, []string{b}},
+		{"failover and cooldown", "", true, false, []string{a, b, b}, []string{b, b}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var capture codexCapture
@@ -57,6 +60,17 @@ func TestCodexWorkspaceProxy(t *testing.T) {
 			srv := newCodexPoolTestServer(t, newFakeSIWCIssuer(t), backend.URL, auth.PoolConfig{})
 			cfg := srv.store.Get()
 			cfg.Providers[0].AccountID = tc.pin
+			if tc.pin == a {
+				// An account pin is not a global routing rule. With fallback on,
+				// even an empty fallback order includes other enabled providers.
+				other := cfg.Providers[0]
+				other.ID, other.AccountID = "sub-b", b
+				other.Models = []config.ModelConfig{other.Models[0]}
+				other.Models[0].Alias = "other-test"
+				cfg.Providers = append(cfg.Providers, other)
+				cfg.Routing.FallbackOrder = nil
+				cfg.Routing.FallbackEnabled = tc.fallback
+			}
 			if err := srv.store.Save(cfg); err != nil {
 				t.Fatal(err)
 			}
@@ -90,17 +104,23 @@ func TestCodexWorkspaceProxy(t *testing.T) {
 				}
 			}
 
-			if len(counts) == 0 {
-				return // No completed responses to attribute.
-			}
-			stats := srv.telemetry.Summary(0).ByAccount
-			if len(stats) != len(counts) {
-				t.Fatalf("account statistics: %+v, want %v", stats, counts)
-			}
-			for _, s := range stats {
-				if n := counts[s.AccountID]; n == 0 || s.Requests != n || s.InputTokens != 3*n || s.OutputTokens != 2*n {
-					t.Errorf("account statistics: %+v, want %d completed requests", s, n)
+			for _, stat := range srv.telemetry.Summary(0).ByAccount {
+				// Pool exhaustion may be attributed to the last attempted account.
+				// A failed attempt must never receive the fallback's token usage.
+				if tc.limitA && stat.AccountID == a {
+					if stat.Requests != 1 || stat.Errors != 1 || stat.InputTokens != 0 || stat.OutputTokens != 0 {
+						t.Errorf("unexpected rate-limited account usage: %+v", stat)
+					}
+					continue
 				}
+				n := counts[stat.AccountID]
+				if n == 0 || stat.Requests != n || stat.Errors != 0 || stat.InputTokens != 3*n || stat.OutputTokens != 2*n {
+					t.Errorf("account statistics: %+v, want %d completed requests", stat, n)
+				}
+				delete(counts, stat.AccountID)
+			}
+			if len(counts) != 0 {
+				t.Errorf("missing completed requests: %v", counts)
 			}
 		})
 	}

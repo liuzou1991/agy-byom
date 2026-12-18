@@ -944,7 +944,9 @@ func chatGPTAccountDisplay(a auth.AccountSummary) string {
 	if a.WorkspaceTag != "" {
 		parts = append(parts, "#"+a.WorkspaceTag)
 	}
-	if a.WorkspaceMissing {
+	if a.WorkspaceMemberMissing {
+		parts = append(parts, "member unknown; add a separate account with chatgpt login. If blocked, verify pins and remove only an unused login")
+	} else if a.WorkspaceMissing {
 		parts = append(parts, "workspace unknown; reauthorize with login --account "+a.ID)
 	}
 	return strings.Join(parts, " · ")
@@ -1112,8 +1114,8 @@ func cmdChatGPT(args []string) (err error) {
 			}
 			fmt.Println(line)
 		}
-		if len(accounts) > 1 {
-			fmt.Println("Unpinned requests and retries can share conversation context across workspaces. Pin the provider or disable other accounts for isolation.")
+		if len(accounts) > 0 {
+			fmt.Println("Unpinned accounts can rotate across workspaces. A pin applies only to this provider. Global fallback and automatic routes can still send conversations elsewhere.")
 		}
 		return nil
 	case "pool":

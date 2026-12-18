@@ -1625,7 +1625,7 @@
           <button type="button" class="btn btn-sm" id="btn-chatgpt-copy-url" data-i18n="common.copy_url">Copy URL</button>
           <button type="button" class="btn btn-sm btn-danger" id="btn-chatgpt-cancel" data-i18n="common.cancel">Cancel</button>
         </div>
-        <div class="mut" style="margin:8px 0;" data-i18n="account.pool_warning">Rotation and retries can send conversation context to another workspace. Pin an account or disable other accounts to keep it in one workspace.</div>
+        <div class="mut" style="margin:8px 0;" data-i18n="account.pool_warning">Unpinned accounts can rotate across workspaces. A pin applies only to this provider. Global fallback and automatic routes can still send conversations elsewhere.</div>
         <div id="chatgpt-accounts" class="mut">Checking ChatGPT accounts…</div>
         <details class="disclosure" id="chatgpt-options-details">
           <summary data-i18n="account.oauth_pool_summary">OAuth mode &amp; pool strategy</summary>
@@ -1981,6 +1981,7 @@ const I18N = {
     "account.kiro_url_copied": "Kiro sign-in URL copied.",
     "account.last_req": " · last {time}",
     "account.login_url_copied": "Login URL copied.",
+    "account.member_missing": "Unknown member. Add a separate account. If blocked, check pins and remove only an unused login before retrying.",
     "account.move_down": "Move down",
     "account.move_down_aria": "Move account down",
     "account.move_up_aria": "Move account up",
@@ -2000,7 +2001,7 @@ const I18N = {
     "account.pool_strategy_aria": "Account rotation strategy",
     "account.pool_update_failed": "Pool update failed: {error}",
     "account.pool_updated": "Pool: {strategy}{extra}",
-    "account.pool_warning": "Rotation and retries can send conversation context to another workspace. Pin an account or disable other accounts to keep it in one workspace.",
+    "account.pool_warning": "Unpinned accounts can rotate across workspaces. A pin applies only to this provider. Global fallback and automatic routes can still send conversations elsewhere.",
     "account.quota_loading": "Loading live quota…",
     "account.quota_unavailable": "Live quota unavailable for this account.",
     "account.rate_limited": "rate limited",
@@ -2619,6 +2620,7 @@ const I18N = {
     "account.kiro_url_copied": "Đã sao chép URL đăng nhập Kiro.",
     "account.last_req": " · gần nhất {time}",
     "account.login_url_copied": "Đã sao chép URL đăng nhập.",
+    "account.member_missing": "Chưa xác định được thành viên. Hãy thêm tài khoản mới. Nếu bị chặn, hãy kiểm tra tài khoản đã ghim và chỉ xóa mục không còn dùng trước khi thử lại.",
     "account.move_down": "Đưa xuống",
     "account.move_down_aria": "Đưa tài khoản xuống",
     "account.move_up_aria": "Đưa tài khoản lên",
@@ -2638,7 +2640,7 @@ const I18N = {
     "account.pool_strategy_aria": "Chiến lược xoay vòng tài khoản",
     "account.pool_update_failed": "Cập nhật pool thất bại: {error}",
     "account.pool_updated": "Pool: {strategy}{extra}",
-    "account.pool_warning": "Việc xoay vòng hoặc thử lại có thể gửi ngữ cảnh hội thoại sang không gian làm việc khác. Hãy ghim một tài khoản hoặc tắt các tài khoản khác nếu cần tách biệt.",
+    "account.pool_warning": "Pool có thể xoay vòng giữa các không gian. Ghim chỉ áp dụng cho provider này. Dự phòng toàn cục và định tuyến tự động vẫn có thể gửi hội thoại sang nơi khác.",
     "account.quota_loading": "Đang tải quota trực tiếp…",
     "account.quota_unavailable": "Không lấy được quota trực tiếp cho tài khoản này.",
     "account.rate_limited": "bị giới hạn tốc độ",
@@ -3257,6 +3259,7 @@ const I18N = {
     "account.kiro_url_copied": "已复制 Kiro 登录 URL。",
     "account.last_req": " · 最近 {time}",
     "account.login_url_copied": "已复制登录 URL。",
+    "account.member_missing": "成员未知，请添加新账号。若被拒绝，请核对固定关系，确认旧记录不再使用后再移除并重试。",
     "account.move_down": "下移",
     "account.move_down_aria": "下移账号",
     "account.move_up_aria": "上移账号",
@@ -3276,7 +3279,7 @@ const I18N = {
     "account.pool_strategy_aria": "账号轮换策略",
     "account.pool_update_failed": "更新池失败：{error}",
     "account.pool_updated": "池：{strategy}{extra}",
-    "account.pool_warning": "轮换或重试可能把对话上下文发送到其他工作区。如需隔离，请固定账号或禁用其他账号。",
+    "account.pool_warning": "账号池可能跨工作区轮换。固定账号只对当前提供商生效，全局回退和自动路由仍可能把对话发往其他地方。",
     "account.quota_loading": "正在加载实时配额…",
     "account.quota_unavailable": "此账号的实时配额不可用。",
     "account.rate_limited": "已限速",
@@ -4087,7 +4090,7 @@ function confirmAction(msg, okLabel = t('common.delete'), title = t('confirm.tit
     return Promise.resolve(confirmed);
   }
   const shell = $('.studio');
-  const prevFocus = /** @type {HTMLElement | null} */ (document.activeElement);
+  const prevFocus = typeof document !== 'undefined' ? /** @type {HTMLElement | null} */ (document.activeElement) : null;
   if (titleEl) titleEl.textContent = title;
   msgEl.textContent = msg;
   if (input) msgEl.after(input);
@@ -4859,7 +4862,7 @@ function renderModelCatalog() {
       setTab('connect');
       renderProviders();
       requestAnimationFrame(() => {
-        const card = Array.from(/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.prov-card'))).find((x) => x.dataset.pid === pid);
+        const card = $$('.prov-card').find((x) => x.dataset.pid === pid);
         if (card) {
           card.scrollIntoView({ behavior: 'smooth', block: 'start' });
           card.classList.remove('target-flash');
@@ -7089,9 +7092,9 @@ function renderChatGPTAccounts() {
       '<span class="badge b-gray">' + esc(a.authMode || 'siwc') + '</span>' +
       statusBadge +
       (cooling && !a.disabled ? '<button type="button" class="btn btn-sm cgpt-reset" data-id="' + esc(a.id) + '">' + esc(t('account.reset_btn')) + '</button>' : '') +
-      (a.workspaceMissing ? '<span class="mut">' + esc(t('account.workspace_missing')) + '</span>' : '') +
+      (a.workspaceMemberMissing || a.workspaceMissing ? '<span class="mut">' + esc(a.workspaceMemberMissing ? t('account.member_missing') : t('account.workspace_missing')) + '</span>' : '') +
       (a.authMode === 'codex' ? '<button type="button" class="btn btn-sm cgpt-label" data-id="' + esc(a.id) + '">' + esc(t('account.workspace_label')) + '</button>' : '') +
-      (a.authMode === 'codex' || a.status === 'reauth_required' ? '<button type="button" class="btn btn-sm cgpt-reauth" data-id="' + esc(a.id) + '">' + esc(t('account.reauth_btn')) + '</button>' : '') +
+      (!a.workspaceMemberMissing && (a.authMode === 'codex' || a.status === 'reauth_required') ? '<button type="button" class="btn btn-sm cgpt-reauth" data-id="' + esc(a.id) + '">' + esc(t('account.reauth_btn')) + '</button>' : '') +
       (Number(a.requestCount) ? '<span class="badge b-gray" title="' + esc(t('account.session_reqs_title')) + '">' + esc(t('account.acct_foot_metrics', { reqs: Number(a.requestCount) })) + '</span>' : '') +
       '<span class="spacer"></span>' +
       '<button type="button" class="icon-btn sm cgpt-up" data-i="' + i + '" title="' + esc(t('account.move_up_title')) + '" aria-label="' + esc(t('account.move_up_aria')) + '" ' + (i === 0 ? 'disabled' : '') + '>↑</button>' +
