@@ -1,0 +1,14 @@
+internal/server/codex_workspace_proxy_test.go
+  h_0ab563f100f4f6 107-118,120-123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "25062f09f363d82c61a26595e88a7c2fed857582",
+  "prompts": {},
+  "humans": {
+    "h_0ab563f100f4f6": {
+      "author": "liuzou1991 <14039390+liuzou1991@users.noreply.github.com>"
+    }
+  }
+}
