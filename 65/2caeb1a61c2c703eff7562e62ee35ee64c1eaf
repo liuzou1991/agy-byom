@@ -1,0 +1,71 @@
+plugin/sidecars/byom_studio/src/en.json
+  s_9dbe684f731ac0::t_8c52d957226fde 68
+  s_9dbe684f731ac0::t_e47bf575cc4632 88
+internal/server/studio_codex_workspace_test.go
+  s_9dbe684f731ac0::t_e47bf575cc4632 32-33,73-74
+internal/auth/codex_identity_test.go
+  s_a0e325f6e855d6::t_46effb2bc30615 6,26-43,53,149-205
+  s_a0e325f6e855d6::t_02436b53ed69c6 206
+internal/plugin/dist/sidecars/byom_studio/ui.html
+  s_9dbe684f731ac0::t_8c52d957226fde 1984,2623,3262,4093,4865
+  s_9dbe684f731ac0::t_e47bf575cc4632 1628,2004,2643,3282,7095,7097
+README.vi.md
+  s_9dbe684f731ac0::t_8c52d957226fde 355
+  s_9dbe684f731ac0::t_e47bf575cc4632 351,353-354
+cmd/agy-byom/cli_ux_test.go
+  s_9dbe684f731ac0::t_e47bf575cc4632 444,483-485
+  s_9dbe684f731ac0::t_4b2a60f1dcb704 486
+internal/auth/siwc.go
+  s_a0e325f6e855d6::t_46effb2bc30615 95-97,492-494
+README.zh-CN.md
+  s_9dbe684f731ac0::t_e47bf575cc4632 351,353-354
+  s_9dbe684f731ac0::t_8c52d957226fde 355
+cmd/agy-byom/commands.go
+  s_9dbe684f731ac0::t_8c52d957226fde 948,1117
+  s_9dbe684f731ac0::t_e47bf575cc4632 947,949,1118
+plugin/sidecars/byom_studio/src/zh.json
+  s_9dbe684f731ac0::t_8c52d957226fde 68
+  s_9dbe684f731ac0::t_e47bf575cc4632 88
+internal/auth/pool.go
+  s_9dbe684f731ac0::t_8c52d957226fde 335
+internal/auth/codex_identity.go
+  s_a0e325f6e855d6::t_46effb2bc30615 7,19,55-58,63-66,78-89,102-105,115,143,165-167,178-180
+internal/server/codex_workspace_proxy_test.go
+  s_9dbe684f731ac0::t_e47bf575cc4632 13,39,43-47,63-73
+plugin/sidecars/byom_studio/ui.html
+  s_9dbe684f731ac0::t_8c52d957226fde 1984,2623,3262,4093,4865
+  s_9dbe684f731ac0::t_e47bf575cc4632 1628,2004,2643,3282,7095,7097
+README.md
+  s_9dbe684f731ac0::t_e47bf575cc4632 351,353-354
+  s_9dbe684f731ac0::t_8c52d957226fde 355
+plugin/sidecars/byom_studio/src/vi.json
+  s_9dbe684f731ac0::t_8c52d957226fde 68
+  s_9dbe684f731ac0::t_e47bf575cc4632 88
+plugin/sidecars/byom_studio/src/ui.tmpl.html
+  s_9dbe684f731ac0::t_e47bf575cc4632 1627,5176,5178
+  s_9dbe684f731ac0::t_8c52d957226fde 2174,2946
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "652caeb1a61c2c703eff7562e62ee35ee64c1eaf",
+  "prompts": {},
+  "sessions": {
+    "s_9dbe684f731ac0": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "90706dcd-3ee8-417f-8c07-7bfe286903a6",
+        "model": "byom/gpt-6.3-astra-fast-high"
+      },
+      "human_author": "liuzou1991 <14039390+liuzou1991@users.noreply.github.com>"
+    },
+    "s_a0e325f6e855d6": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "5489cae5-3295-49d3-9870-9f12e7c13ad7",
+        "model": "byom/gpt-6.3-astra-fast-high"
+      },
+      "human_author": "liuzou1991 <14039390+liuzou1991@users.noreply.github.com>"
+    }
+  }
+}
