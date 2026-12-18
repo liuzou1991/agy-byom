@@ -336,6 +336,22 @@ agy-byom import-config --file config-export.json --mode merge --sync
 
 Chạy `agy-byom presets --json` để xem đầy đủ các preset được hỗ trợ: Anthropic, OpenAI, OpenRouter, AI/ML API, UnderSky, DeepSeek, Groq, Together, Fireworks, Gemini, Qwen/DashScope, Z.ai, Kimi, Kiro, Ollama, LM Studio, vLLM, llama.cpp, ChatGPT, NVIDIA, Mistral/Codestral, Cerebras, SambaNova, SiliconFlow, Novita, Hugging Face, xAI, MiniMax, OpenCode và Workers AI (dùng `--model` nếu preset chưa có model mặc định, và `--account-id` cho Workers AI).
 
+### Nhiều không gian làm việc ChatGPT dùng chung email (Codex)
+
+Chọn **Thêm tài khoản** trong Studio hoặc chạy `agy-byom chatgpt login` cho từng không gian làm việc. Trên trang ủy quyền của OpenAI, chọn không gian cá nhân hoặc Team mong muốn. Khi OpenAI cung cấp ID riêng cho từng không gian, một thành viên có thể lưu nhiều mục. Các thành viên khác nhau trong cùng một Team cũng có mục riêng. Đăng nhập lại hoặc chạy `agy-byom chatgpt import-codex` cho cùng thành viên và cùng không gian chỉ cập nhật mục đó, giữ nguyên ID cục bộ, nhãn, thứ tự và trạng thái bật/tắt.
+
+Chạy `agy-byom chatgpt status` rồi gán **ID cục bộ đầy đủ** của mục cần chọn cho biến `ID` bên dưới. Mã ngắn `#tag` chỉ dùng để hiển thị. Bạn có thể đặt nhãn cục bộ (tối đa 64 ký tự) để phân biệt các mục ngay cả khi không có tên không gian làm việc.
+
+```bash
+agy-byom chatgpt label --account "$ID" --label "Kỹ thuật"
+# agy-byom chatgpt label --account "$ID" --label ""  # xóa nhãn
+# agy-byom chatgpt login --account "$ID"             # chỉ ủy quyền lại mục này
+```
+
+Mục mới được bật và thêm vào cuối pool, không làm mất tài khoản đã ghim cho provider. **Pool không ghim tài khoản không đảm bảo cách ly giữa các không gian.** Khi xoay vòng hoặc thử lại, ngữ cảnh cuộc trò chuyện có thể được gửi sang Team khác. Để cách ly, ghim provider bằng `agy-byom chatgpt models --add --sync --account "$ID"` hoặc tắt các mục khác. `chatgpt use` chỉ đổi tài khoản đang hoạt động; chạy `chatgpt models --add` mà không có `--account` sẽ đưa provider về chế độ pool.
+
+Nếu mục cũ thiếu ID không gian làm việc, hãy ủy quyền lại mục đó và chọn đúng không gian ban đầu. Nếu ID đã biết không khớp, quá trình cập nhật sẽ dừng. Hãy thêm lại các mục từng bị ghi đè và không dùng chung kho tài khoản với gateway phiên bản cũ.
+
 ## Proxy cho kết nối ra ngoài (tùy chọn)
 
 Thiết lập tại **BYOM Studio → Advanced → Outbound proxy**, hoặc thêm `proxyUrl` vào mục `server` trong `config.json` (ví dụ: `"proxyUrl": "http://proxy.example.net:8080"`). Hỗ trợ `http://`, `https://`, `socks5://` và `socks5h://`. Go xử lý hai dạng SOCKS giống nhau: proxy phân giải tên máy chủ đích.
@@ -356,7 +372,7 @@ Mọi lệnh đều có tiền tố `agy-byom`:
 | `add-provider` / `detect-local [--add] [--sync]` | Thêm provider / quét runtime cục bộ không cần tương tác (`--account-id` cho Workers AI; `--reasoning on --efforts low,medium,high --default-effort high` cho model có reasoning mà không có preset) |
 | `export-config` / `import-config` | Xuất cấu hình đã ẩn bí mật (JSON/base64); nhập theo chế độ merge hoặc replace |
 | `test-tools --provider <id>` | Kiểm tra function calling theo đúng định dạng tool của Antigravity |
-| `chatgpt <login\|status\|models\|use\|logout>` | Quản lý tài khoản ChatGPT OAuth, xoay vòng pool và model |
+| `chatgpt <login\|import-codex\|status\|label\|models\|pool\|use\|logout>` | Quản lý tài khoản ChatGPT OAuth, xoay vòng pool và model |
 | `agy [--model ...]` | Phiên `agy` CLI tách biệt, định tuyến qua gateway |
 | `sync-antigravity [--remove] [--unlock-orchestrator] [--vscode]` | Áp dụng hoặc gỡ tích hợp trên App 2.0, IDE và CLI |
 | `status` / `doctor [--json] [--no-picker]` / `verify [--json]` / `check-update` | Trạng thái chạy, probe upstream, kiểm tra danh sách model của agy và kiểm tra cập nhật |

@@ -132,7 +132,7 @@ Usage:
   agy-byom import-config (--file path|--data value) [--mode merge|replace]  Import configuration
   agy-byom detect-local [--add] [--sync] [--json]    Detect local Ollama / LM Studio / vLLM / llama.cpp runtimes
   agy-byom test-tools --provider <id> [--model id]   Verify tool-calling compatibility for a provider model
-  agy-byom chatgpt <login|import-codex|status|models|pool|enable|disable|reset-cooldown|use|logout>  Manage ChatGPT accounts, pool & models
+  agy-byom chatgpt <login|import-codex|status|label|models|pool|enable|disable|reset-cooldown|use|logout>  Manage ChatGPT accounts, pool & models
   agy-byom agy [--model <alias>] [agy args...]       Launch an isolated agy CLI session routed via agy-byom
   agy-byom sync-antigravity [--remove] [--unlock-orchestrator] [--vscode]  Sync models; optionally enable BYOM Orchestrator mode / VS Code extension routing
   agy-byom status [--json]                                      Show live gateway status & metrics (JSON)
@@ -560,6 +560,12 @@ func cmdDoctor(args []string) error {
 
 	siwc := auth.NewSIWCManager(auth.DefaultChatGPTAccountsPath(filepath.Dir(store.Path())), nil)
 	chatgptAccounts, _ := siwc.List()
+	// Doctor output may be shared in bug reports. Keep workspace names and
+	// local labels in the account management commands only.
+	for i := range chatgptAccounts {
+		chatgptAccounts[i].WorkspaceLabel = ""
+		chatgptAccounts[i].WorkspaceName = ""
+	}
 
 	// Read-only macOS health probes. They are informational only: they never
 	// change the doctor exit status and never touch launchd/Keychain state.

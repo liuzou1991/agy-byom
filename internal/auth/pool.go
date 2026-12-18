@@ -317,11 +317,7 @@ func (m *SIWCManager) ResetCooldown(id string) ([]AccountSummary, error) {
 		st.LastErrorAt = 0
 	}
 	m.poolMu.Unlock()
-	out := make([]AccountSummary, 0, len(accounts))
-	for _, a := range accounts {
-		out = append(out, m.summarizeWithPool(a))
-	}
-	return out, nil
+	return m.accountSummaries(accounts), nil
 }
 
 // effectivePriority orders accounts: explicit positive Priority first, then

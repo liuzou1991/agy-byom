@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -19,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"agy-byom/internal/auth"
 	"agy-byom/internal/config"
 	"agy-byom/internal/telemetry"
 	"agy-byom/internal/version"
@@ -325,12 +327,12 @@ func TestTestToolsSuccessStillPassesThrough(t *testing.T) {
 
 func TestChatGPTHelpForms(t *testing.T) {
 	cliEnv(t)
-	for _, args := range [][]string{{"--help"}, {"-h"}, {"help"}, {}, {"--json"}, {"status", "--help"}} {
+	for _, args := range [][]string{{"--help"}, {"-h"}, {"help"}, {}, {"--json"}, {"status", "--help"}, {"label", "--help"}} {
 		stdout, _, err := runCLI(t, func() error { return cmdChatGPT(args) })
 		if err != nil {
 			t.Fatalf("chatgpt %v: %v", args, err)
 		}
-		if !strings.Contains(stdout, "Usage: agy-byom chatgpt") {
+		if !strings.Contains(stdout, "Usage: agy-byom chatgpt") || !strings.Contains(stdout, `label --account id --label text`) || !strings.Contains(stdout, `--label ""`) {
 			t.Fatalf("chatgpt %v did not print usage: %s", args, stdout)
 		}
 	}
@@ -365,14 +367,118 @@ func TestChatGPTFlagsAfterPositionalArgs(t *testing.T) {
 	}
 
 	// Positional account id with a trailing flag.
-	_, _, err = runCLI(t, func() error {
+	stdout, _, err = runCLI(t, func() error {
 		return cmdChatGPT([]string{"--config", cfgPath, "enable", "acc-1", "--json"})
 	})
-	if err == nil || strings.Contains(fmt.Sprint(err), "unknown") {
-		t.Fatalf("enable acc-1 --json must reach the account lookup, got %v", err)
+	if !errors.Is(err, errSilent) || !json.Valid([]byte(stdout)) || !strings.Contains(stdout, "acc-1") || strings.Contains(stdout, "unknown") {
+		t.Fatalf("enable acc-1 --json must reach the account lookup, got %v: %s", err, stdout)
 	}
-	if !strings.Contains(fmt.Sprint(err), "acc-1") {
-		t.Fatalf("positional account id was lost: %v", err)
+}
+
+func TestChatGPTWorkspaceCLI(t *testing.T) {
+	home := cliEnv(t)
+	cfgPath := writeVault(t, home, closedGatewayPort(t), nil)
+	before, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		stdout, stderr, err := runCLI(t, func() error {
+			return cmdChatGPT(append([]string{"--config", cfgPath}, args...))
+		})
+		if err != nil || stderr != "" {
+			t.Fatalf("chatgpt %v: %v %s %s", args, err, stdout, stderr)
+		}
+		for _, secret := range []string{"private-member", "private-workspace", "fake-token", "refresh-secret"} {
+			if strings.Contains(stdout, secret) {
+				t.Fatalf("chatgpt %v exposed private account data", args)
+			}
+		}
+		return stdout
+	}
+	// Only local metadata parsing is exercised. Never import from the default path.
+	path := filepath.Join(home, "fake-codex.json")
+	importRow := func(workspace string, updated bool) auth.AccountSummary {
+		t.Helper()
+		claims := `{"sub":"private-member","email":"u@example.org","https://api.openai.com/auth":{"chatgpt_plan_type":"team","chatgpt_account_id":"private-workspace-` + workspace + `"}}`
+		token := "fake-token." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".sig"
+		if err := os.WriteFile(path, []byte(`{"access_token":"`+token+`","refresh_token":"refresh-secret"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		out := run("import-codex", "--file", path, "--json")
+		var a auth.AccountSummary
+		if err := json.Unmarshal([]byte(out), &a); err != nil || a.ID == "" || a.WorkspaceTag == "" || !strings.Contains(out, `"updatedExisting"`) || a.UpdatedExisting != updated {
+			t.Fatalf("import %s: %s (%v)", workspace, out, err)
+		}
+		return a
+	}
+	a, b := importRow("a", false), importRow("b", false)
+	if a.ID == b.ID || a.WorkspaceTag == b.WorkspaceTag {
+		t.Fatalf("same-email workspaces indistinguishable: %+v, %+v", a, b)
+	}
+	out := run("label", "--account", a.ID, "--label", "  研发部  ", "--json")
+	var result struct {
+		Accounts []auth.AccountSummary `json:"accounts"`
+	}
+	if err := json.Unmarshal([]byte(out), &result); err != nil || len(result.Accounts) != 2 || result.Accounts[0].WorkspaceLabel != "研发部" || result.Accounts[1].WorkspaceLabel != "" {
+		t.Fatalf("label: %s (%v)", out, err)
+	}
+	for _, args := range [][]string{
+		{"--account", a.ID}, {"--label", "missing account"}, {"--account", a.ID, "--label"},
+		{"--account", "", "--label", "empty ID"},
+		{"--account", a.WorkspaceTag, "--label", "short tag"}, {"--account", a.ID, "--label", strings.Repeat("字", 65)},
+	} {
+		stdout, stderr, err := runCLI(t, func() error {
+			return cmdChatGPT(append(append([]string{"--config", cfgPath, "label"}, args...), "--json"))
+		})
+		var failure map[string]any
+		if !errors.Is(err, errSilent) || stderr != "" || json.Unmarshal([]byte(stdout), &failure) != nil || failure["ok"] != false || failure["error"] == nil {
+			t.Fatalf("label %v: want a JSON error, got %v %s %s", args, err, stdout, stderr)
+		}
+	}
+	if again := importRow("a", true); again.ID != a.ID || again.WorkspaceLabel != "研发部" {
+		t.Fatalf("reimport changed identity or lost label: %+v", again)
+	}
+	out = run("status")
+	for _, want := range []string{a.ID, b.ID, "研发部 · u@example.org · team · #" + a.WorkspaceTag, "u@example.org · team · #" + b.WorkspaceTag, "Unpinned"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("status missing %q: %s", want, out)
+		}
+	}
+	diagnostics, _, _ := runCLI(t, func() error { return cmdDoctor([]string{"--config", cfgPath, "--json", "--no-picker"}) })
+	if !strings.Contains(diagnostics, a.ID) || strings.Contains(diagnostics, "研发部") {
+		t.Fatalf("doctor must omit local labels: %s", diagnostics)
+	}
+	run("--label", "", "label", "--account", a.ID)
+	out = run("status", "--json")
+	if !json.Valid([]byte(out)) || strings.Contains(out, "研发部") || !strings.Contains(out, a.WorkspaceTag) || !strings.Contains(out, b.WorkspaceTag) {
+		t.Fatalf("clear label changed identity or retained label: %s", out)
+	}
+	if after, err := os.ReadFile(cfgPath); err != nil || string(before) != string(after) {
+		t.Fatalf("account commands changed model config: %v", err)
+	}
+}
+
+func TestChatGPTWorkspaceDisplay(t *testing.T) {
+	a := auth.AccountSummary{ID: "row", WorkspaceName: "Verified", WorkspaceTag: "123ABC"}
+	if got := chatGPTAccountDisplay(a); got != "Verified · #123ABC" {
+		t.Fatalf("name fallback: %s", got)
+	}
+	a.WorkspaceLabel = "Custom"
+	if got := chatGPTAccountDisplay(a); got != "Custom · #123ABC" {
+		t.Fatalf("label takes precedence: %s", got)
+	}
+	for _, action := range []string{"Added", "Updated"} {
+		a.UpdatedExisting = action == "Updated"
+		out, _, _ := runCLI(t, func() error { printChatGPTSaveResult(a, false); return nil })
+		if !strings.Contains(out, action+" ChatGPT account: Custom · #123ABC") {
+			t.Fatalf("unexpected login result: %s", out)
+		}
+	}
+	a.WorkspaceMissing = true
+	if got := chatGPTAccountDisplay(a); !strings.Contains(got, "login --account row") {
+		t.Fatalf("missing workspace did not offer targeted sign-in: %s", got)
 	}
 }
 
@@ -381,7 +487,10 @@ func TestSplitFlagArgs(t *testing.T) {
 	fs.Bool("json", false, "")
 	fs.String("account", "", "")
 	fs.String("mode", "codex", "")
-	flags, pos := splitFlagArgs(fs, []string{"enable", "acc-1", "--json", "--account", "acc-2", "--mode=codex", "extra"})
+	flags, pos, err := splitFlagArgs(fs, []string{"enable", "acc-1", "--json", "--account", "acc-2", "--mode=codex", "extra"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if strings.Join(pos, ",") != "enable,acc-1,extra" {
 		t.Fatalf("positional = %v", pos)
 	}

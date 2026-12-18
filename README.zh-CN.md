@@ -336,6 +336,22 @@ agy-byom import-config --file config-export.json --mode merge --sync
 
 运行 `agy-byom presets --json` 查看完整列表，包括 Anthropic、OpenAI、OpenRouter、AI/ML API、UnderSky、DeepSeek、Groq、Together、Fireworks、Gemini、Qwen/DashScope、Z.ai、Kimi、Kiro、Ollama、LM Studio、vLLM、llama.cpp、ChatGPT、NVIDIA、Mistral/Codestral、Cerebras、SambaNova、SiliconFlow、Novita、Hugging Face、xAI、MiniMax、OpenCode 和 Workers AI。预设没有默认模型时请提供 `--model`；Workers AI 还需提供 `--account-id`。
 
+### 同一邮箱使用多个 ChatGPT 工作区（Codex）
+
+在 Studio 点「添加账号」或运行 `agy-byom chatgpt login`，每次在 OpenAI 授权页选择一个个人或 Team 工作区。只要上游提供可区分的工作区 ID，同一成员的多个工作区就能并存；同一 Team 的不同成员也各有一条记录。对同一成员、同一工作区再次登录或执行 `agy-byom chatgpt import-codex`，只更新原记录，保留本地 ID、备注、顺序和启停状态。
+
+运行 `agy-byom chatgpt status`，将目标记录的**完整本地 ID** 赋给下方的 `ID` 变量。`#短标识` 仅供辨认。没有工作区名称时也能通过本地备注区分，最多 64 个字符。
+
+```bash
+agy-byom chatgpt label --account "$ID" --label "研发部"
+# agy-byom chatgpt label --account "$ID" --label ""  # 清空备注
+# agy-byom chatgpt login --account "$ID"             # 仅重新授权这条记录
+```
+
+新记录默认启用并追加到账号池末尾，不会解除已有的提供商固定关系。**未固定的账号池不提供工作区隔离**：轮换或重试可能把同一对话的上下文发给另一个 Team。如需隔离，运行 `agy-byom chatgpt models --add --sync --account "$ID"` 固定提供商账号，或禁用其他记录。`chatgpt use` 仅切换活动账号；执行 `chatgpt models --add` 时不传 `--account` 会恢复账号池模式。
+
+旧记录缺少工作区 ID 时，请针对该记录重新授权并选择原工作区。若已知工作区不匹配，更新会中止。曾被覆盖的登录需重新添加；不要让新旧版网关共用同一账号库。
+
 ## 出站代理（可选）
 
 在 **BYOM Studio → Advanced → Outbound proxy** 中设置，或在 `config.json` 的 `server` 下添加 `proxyUrl`（例如 `"proxyUrl": "http://proxy.example.net:8080"`）。支持的协议有 `http://`、`https://`、`socks5://` 和 `socks5h://`。Go 对两种 SOCKS 协议的处理相同：都由代理解析目标主机名。
@@ -356,7 +372,7 @@ agy-byom import-config --file config-export.json --mode merge --sync
 | `add-provider` / `detect-local [--add] [--sync]` | 非交互式添加服务商 / 扫描本地运行时（Workers AI 需 `--account-id`；没有预设的推理模型可用 `--reasoning on --efforts low,medium,high --default-effort high`） |
 | `export-config` / `import-config` | 导出脱敏的 JSON/base64；以合并或替换方式导入 |
 | `test-tools --provider <id>` | 按 Antigravity 的工具格式验证 function calling |
-| `chatgpt <login\|status\|models\|use\|logout>` | 管理 ChatGPT OAuth 账号、账号池轮换和模型 |
+| `chatgpt <login\|import-codex\|status\|label\|models\|pool\|use\|logout>` | 管理 ChatGPT OAuth 账号、账号池轮换和模型 |
 | `agy [--model ...]` | 经网关路由的独立 `agy` CLI 会话 |
 | `sync-antigravity [--remove] [--unlock-orchestrator] [--vscode]` | 在 App 2.0、IDE 和 CLI 上应用或移除集成 |
 | `status` / `doctor [--json] [--no-picker]` / `verify [--json]` / `check-update` | 实时状态、上游探测、agy 模型选择器检查和更新检查 |

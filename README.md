@@ -336,6 +336,22 @@ agy-byom import-config --file config-export.json --mode merge --sync
 
 Run `agy-byom presets --json` for the full list. It includes Anthropic, OpenAI, OpenRouter, AI/ML API, UnderSky, DeepSeek, Groq, Together, Fireworks, Gemini, Qwen/DashScope, Z.ai, Kimi, Kiro, Ollama, LM Studio, vLLM, llama.cpp, ChatGPT, NVIDIA, Mistral/Codestral, Cerebras, SambaNova, SiliconFlow, Novita, Hugging Face, xAI, MiniMax, OpenCode and Workers AI. Supply `--model` when a preset has no default, and `--account-id` for Workers AI.
 
+### Multiple ChatGPT workspaces with one email (Codex)
+
+Choose **Add account** in Studio or run `agy-byom chatgpt login` once per workspace. Select the intended personal or Team workspace on the OpenAI authorization page. When OpenAI supplies distinct workspace IDs, the same member can keep both logins. Members of the same Team also get separate entries. Signing in again or running `agy-byom chatgpt import-codex` for the same member and workspace updates that entry in place, keeping its local ID, label, order and enabled state.
+
+Run `agy-byom chatgpt status` and copy the **full local ID** into `ID` below. The short `#tag` is for display only. A local label (up to 64 characters) helps distinguish entries even if no workspace name is available.
+
+```bash
+agy-byom chatgpt label --account "$ID" --label "Engineering"
+# agy-byom chatgpt label --account "$ID" --label ""  # clear the label
+# agy-byom chatgpt login --account "$ID"             # reauthorize this entry only
+```
+
+New entries join the end of the pool enabled, without changing an existing provider pin. **An unpinned pool does not isolate workspaces.** Rotation or retries may send conversation history to another Team. Pin the provider with `agy-byom chatgpt models --add --sync --account "$ID"` or disable other entries. `chatgpt use` only changes the active account; running `chatgpt models --add` without `--account` returns the provider to pool mode.
+
+For an older entry missing its workspace ID, reauthorize that entry and select its original workspace. A known workspace mismatch stops the update. Add any previously overwritten logins again; do not share the account store with an older gateway.
+
 ## Optional outbound proxy
 
 Set **BYOM Studio → Advanced → Outbound proxy**, or add `proxyUrl` under `server` in `config.json` (for example, `"proxyUrl": "http://proxy.example.net:8080"`). Supported schemes are `http://`, `https://`, `socks5://`, and `socks5h://`. Go treats both SOCKS schemes the same: the proxy resolves the destination hostname.
@@ -356,7 +372,7 @@ All commands take the `agy-byom` prefix:
 | `add-provider` / `detect-local [--add] [--sync]` | Add providers / scan local runtimes non-interactively (`--account-id` for Workers AI; `--reasoning on --efforts low,medium,high --default-effort high` for reasoning models without a preset) |
 | `export-config` / `import-config` | Export redacted JSON/base64; import with merge or replace |
 | `test-tools --provider <id>` | Verify function calling against Antigravity's tool format |
-| `chatgpt <login\|status\|models\|use\|logout>` | Manage ChatGPT OAuth accounts, pool rotation, and models |
+| `chatgpt <login\|import-codex\|status\|label\|models\|pool\|use\|logout>` | Manage ChatGPT OAuth accounts, pool rotation, and models |
 | `agy [--model ...]` | Isolated `agy` CLI session routed through the gateway |
 | `sync-antigravity [--remove] [--unlock-orchestrator] [--vscode]` | Apply or remove integration across App 2.0, IDE, and CLI |
 | `status` / `doctor [--json] [--no-picker]` / `verify [--json]` / `check-update` | Live status, upstream probes, the agy model-picker check, and update check |

@@ -116,6 +116,10 @@ app.api('/api/chatgpt/pool', (data) => proxyGateway('/api/v1/chatgpt/pool', {
   method: 'POST',
   body: JSON.stringify(data || {}),
 }), 'POST');
+app.api('/api/chatgpt/label', (data) => proxyGateway('/api/v1/chatgpt/label', {
+  method: 'POST',
+  body: JSON.stringify(data || {}),
+}), 'POST');
 app.api('/api/chatgpt/toggle', (data) => proxyGateway('/api/v1/chatgpt/toggle', {
   method: 'POST',
   body: JSON.stringify(data || {}),

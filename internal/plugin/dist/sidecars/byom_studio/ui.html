@@ -908,6 +908,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .acct-workspace { overflow-wrap: anywhere; }
   .signin-bar {
     margin: 8px 0;
     padding: 8px 10px;
@@ -1624,6 +1625,7 @@
           <button type="button" class="btn btn-sm" id="btn-chatgpt-copy-url" data-i18n="common.copy_url">Copy URL</button>
           <button type="button" class="btn btn-sm btn-danger" id="btn-chatgpt-cancel" data-i18n="common.cancel">Cancel</button>
         </div>
+        <div class="mut" style="margin:8px 0;" data-i18n="account.pool_warning">Rotation and retries can send conversation context to another workspace. Pin an account or disable other accounts to keep it in one workspace.</div>
         <div id="chatgpt-accounts" class="mut">Checking ChatGPT accounts…</div>
         <details class="disclosure" id="chatgpt-options-details">
           <summary data-i18n="account.oauth_pool_summary">OAuth mode &amp; pool strategy</summary>
@@ -1931,7 +1933,7 @@ const I18N = {
     "account.chatgpt_title": "ChatGPT Sign-in",
     "account.checking": "Checking ChatGPT accounts…",
     "account.codex_import_failed": "Import ~/.codex failed: {error}",
-    "account.codex_imported": "Imported Codex login: {name}",
+    "account.confirm_reauth": "Re-authorize “{name}”? Select the same account and workspace in the browser.",
     "account.confirm_signout": "Sign out and remove ChatGPT account “{name}”? This takes effect immediately.",
     "account.confirm_signout_title": "Sign out ChatGPT account",
     "account.cooldown_cleared": "Cooldown cleared.",
@@ -1998,6 +2000,7 @@ const I18N = {
     "account.pool_strategy_aria": "Account rotation strategy",
     "account.pool_update_failed": "Pool update failed: {error}",
     "account.pool_updated": "Pool: {strategy}{extra}",
+    "account.pool_warning": "Rotation and retries can send conversation context to another workspace. Pin an account or disable other accounts to keep it in one workspace.",
     "account.quota_loading": "Loading live quota…",
     "account.quota_unavailable": "Live quota unavailable for this account.",
     "account.rate_limited": "rate limited",
@@ -2015,7 +2018,7 @@ const I18N = {
     "account.sign_out": "Sign out",
     "account.sign_out_aria": "Sign out {name}",
     "account.signed_in_toast": "Signed in: {name}",
-    "account.signin_in_progress": "ChatGPT sign-in already in progress — waiting for browser…",
+    "account.signin_in_progress": "A ChatGPT sign-in is already in progress. Finish it before trying again.",
     "account.signin_status_err": "Sign-in {status}",
     "account.signin_stopped": "Sign-in flow is no longer running",
     "account.signin_timeout": "Sign-in timed out — please try again",
@@ -2031,6 +2034,17 @@ const I18N = {
     "account.strategy_round_robin": "Round-robin",
     "account.toggle_failed": "Toggle failed: {error}",
     "account.waiting_signin": "Waiting for browser sign-in…",
+    "account.workspace_added": "Added account: {name}",
+    "account.workspace_bind": "“{name}” has no saved workspace. Re-authorizing will link this entry to the workspace you select. Continue?",
+    "account.workspace_label": "Workspace label",
+    "account.workspace_label_failed": "Could not save workspace label: {error}",
+    "account.workspace_label_hint": "{name} — Enter up to 64 characters. Leave blank to clear the label.",
+    "account.workspace_label_invalid": "Use at most 64 characters and no control characters.",
+    "account.workspace_label_saved": "Workspace label saved.",
+    "account.workspace_mismatch": "Sign-in result does not match the selected account. Check the account list.",
+    "account.workspace_missing": "Workspace unknown. Re-authorize this account to link it.",
+    "account.workspace_save": "Save label",
+    "account.workspace_updated": "Updated account: {name}",
     "catalog.configure_aria": "Configure provider {provider}",
     "catalog.connect_btn": "+ Connect",
     "catalog.count_many": "{count} models",
@@ -2557,7 +2571,7 @@ const I18N = {
     "account.chatgpt_title": "Đăng nhập ChatGPT",
     "account.checking": "Đang kiểm tra tài khoản ChatGPT…",
     "account.codex_import_failed": "Nhập ~/.codex thất bại: {error}",
-    "account.codex_imported": "Đã nhập phiên Codex: {name}",
+    "account.confirm_reauth": "Cấp quyền lại cho “{name}”? Hãy chọn đúng tài khoản và không gian làm việc ban đầu trong trình duyệt.",
     "account.confirm_signout": "Đăng xuất và gỡ tài khoản ChatGPT “{name}”? Thao tác này có hiệu lực ngay.",
     "account.confirm_signout_title": "Đăng xuất tài khoản ChatGPT",
     "account.cooldown_cleared": "Đã xóa cooldown.",
@@ -2624,6 +2638,7 @@ const I18N = {
     "account.pool_strategy_aria": "Chiến lược xoay vòng tài khoản",
     "account.pool_update_failed": "Cập nhật pool thất bại: {error}",
     "account.pool_updated": "Pool: {strategy}{extra}",
+    "account.pool_warning": "Việc xoay vòng hoặc thử lại có thể gửi ngữ cảnh hội thoại sang không gian làm việc khác. Hãy ghim một tài khoản hoặc tắt các tài khoản khác nếu cần tách biệt.",
     "account.quota_loading": "Đang tải quota trực tiếp…",
     "account.quota_unavailable": "Không lấy được quota trực tiếp cho tài khoản này.",
     "account.rate_limited": "bị giới hạn tốc độ",
@@ -2641,7 +2656,7 @@ const I18N = {
     "account.sign_out": "Đăng xuất",
     "account.sign_out_aria": "Đăng xuất {name}",
     "account.signed_in_toast": "Đã đăng nhập: {name}",
-    "account.signin_in_progress": "Đang có phiên đăng nhập ChatGPT — đang chờ trình duyệt…",
+    "account.signin_in_progress": "Đang có phiên đăng nhập ChatGPT. Hãy hoàn tất phiên đó rồi thử lại.",
     "account.signin_status_err": "Đăng nhập {status}",
     "account.signin_stopped": "Luồng đăng nhập không còn chạy",
     "account.signin_timeout": "Hết thời gian đăng nhập — vui lòng thử lại",
@@ -2657,6 +2672,17 @@ const I18N = {
     "account.strategy_round_robin": "Round-Robin (luân phiên)",
     "account.toggle_failed": "Thay đổi trạng thái thất bại: {error}",
     "account.waiting_signin": "Đang chờ đăng nhập trên trình duyệt…",
+    "account.workspace_added": "Đã thêm tài khoản: {name}",
+    "account.workspace_bind": "“{name}” chưa có thông tin không gian làm việc. Cấp quyền lại sẽ liên kết mục này với không gian làm việc bạn chọn. Tiếp tục?",
+    "account.workspace_label": "Nhãn không gian làm việc",
+    "account.workspace_label_failed": "Không thể lưu nhãn không gian làm việc: {error}",
+    "account.workspace_label_hint": "{name} — Nhập tối đa 64 ký tự. Để trống để xóa nhãn.",
+    "account.workspace_label_invalid": "Không quá 64 ký tự và không chứa ký tự điều khiển.",
+    "account.workspace_label_saved": "Đã lưu nhãn không gian làm việc.",
+    "account.workspace_mismatch": "Kết quả đăng nhập không khớp với tài khoản đã chọn. Hãy kiểm tra danh sách tài khoản.",
+    "account.workspace_missing": "Chưa xác định không gian làm việc. Hãy cấp quyền lại cho tài khoản này để liên kết.",
+    "account.workspace_save": "Lưu nhãn",
+    "account.workspace_updated": "Đã cập nhật tài khoản: {name}",
     "catalog.configure_aria": "Cấu hình provider {provider}",
     "catalog.connect_btn": "+ Kết nối",
     "catalog.count_many": "{count} model",
@@ -3183,7 +3209,7 @@ const I18N = {
     "account.chatgpt_title": "ChatGPT 登录",
     "account.checking": "正在检查 ChatGPT 账号…",
     "account.codex_import_failed": "导入 ~/.codex 失败：{error}",
-    "account.codex_imported": "已导入 Codex 登录：{name}",
+    "account.confirm_reauth": "重新授权“{name}”？请在浏览器中选择原账号和工作区。",
     "account.confirm_signout": "退出并移除 ChatGPT 账号“{name}”？此操作立即生效。",
     "account.confirm_signout_title": "退出 ChatGPT 账号",
     "account.cooldown_cleared": "已清除冷却。",
@@ -3250,6 +3276,7 @@ const I18N = {
     "account.pool_strategy_aria": "账号轮换策略",
     "account.pool_update_failed": "更新池失败：{error}",
     "account.pool_updated": "池：{strategy}{extra}",
+    "account.pool_warning": "轮换或重试可能把对话上下文发送到其他工作区。如需隔离，请固定账号或禁用其他账号。",
     "account.quota_loading": "正在加载实时配额…",
     "account.quota_unavailable": "此账号的实时配额不可用。",
     "account.rate_limited": "已限速",
@@ -3267,7 +3294,7 @@ const I18N = {
     "account.sign_out": "退出登录",
     "account.sign_out_aria": "退出 {name}",
     "account.signed_in_toast": "已登录：{name}",
-    "account.signin_in_progress": "ChatGPT 登录已在进行中，正在等待浏览器…",
+    "account.signin_in_progress": "已有 ChatGPT 登录正在进行，请完成后再试。",
     "account.signin_status_err": "登录状态：{status}",
     "account.signin_stopped": "登录流程已不在运行",
     "account.signin_timeout": "登录超时，请重试",
@@ -3283,6 +3310,17 @@ const I18N = {
     "account.strategy_round_robin": "轮询",
     "account.toggle_failed": "切换失败：{error}",
     "account.waiting_signin": "正在等待浏览器登录…",
+    "account.workspace_added": "已添加账号：{name}",
+    "account.workspace_bind": "“{name}”尚未记录工作区。重新授权会将此记录绑定到你选择的工作区，是否继续？",
+    "account.workspace_label": "工作区备注",
+    "account.workspace_label_failed": "保存工作区备注失败：{error}",
+    "account.workspace_label_hint": "{name}：最多 64 个字符，留空保存可清除备注。",
+    "account.workspace_label_invalid": "备注最多 64 个字符，不能包含控制字符。",
+    "account.workspace_label_saved": "已保存工作区备注。",
+    "account.workspace_mismatch": "登录结果与所选账号不匹配，请核对账号列表。",
+    "account.workspace_missing": "工作区未知，请为此账号重新授权以绑定工作区。",
+    "account.workspace_save": "保存备注",
+    "account.workspace_updated": "已更新账号：{name}",
     "catalog.configure_aria": "配置服务商 {provider}",
     "catalog.connect_btn": "+ 连接",
     "catalog.count_many": "{count} 个模型",
@@ -4033,7 +4071,7 @@ function isConfirmOpen() {
   return Boolean(activeConfirmResolve);
 }
 
-function confirmAction(msg, okLabel = t('common.delete'), title = t('confirm.title')) {
+function confirmAction(msg, okLabel = t('common.delete'), title = t('confirm.title'), { input = null, primary = false } = {}) {
   if (activeConfirmResolve) {
     activeConfirmResolve(false);
     activeConfirmResolve = null;
@@ -4044,20 +4082,24 @@ function confirmAction(msg, okLabel = t('common.delete'), title = t('confirm.tit
   const okBtn = $('#confirm-ok');
   const cancelBtn = $('#confirm-cancel');
   if (!backdrop || !msgEl || !okBtn || !cancelBtn || typeof backdrop.addEventListener !== 'function' || typeof okBtn.addEventListener !== 'function' || typeof cancelBtn.addEventListener !== 'function') {
+    if (input) return Promise.resolve(false);
     const confirmed = typeof window !== 'undefined' && typeof window.confirm === 'function' ? !!window.confirm(msg) : false;
     return Promise.resolve(confirmed);
   }
   const shell = $('.studio');
-  const prevFocus = typeof document !== 'undefined' ? document.activeElement : null;
+  const prevFocus = /** @type {HTMLElement | null} */ (document.activeElement);
   if (titleEl) titleEl.textContent = title;
   msgEl.textContent = msg;
+  if (input) msgEl.after(input);
+  okBtn.className = 'btn btn-sm ' + (primary ? 'btn-primary' : 'btn-danger');
   okBtn.textContent = okLabel;
   backdrop.hidden = false;
   if (shell) {
     shell.inert = true;
     shell.setAttribute?.('aria-hidden', 'true');
   }
-  cancelBtn.focus?.();
+  const first = input || cancelBtn;
+  first.focus?.();
 
   return new Promise((resolve) => {
     let backdropPointerDown = false;
@@ -4065,6 +4107,7 @@ function confirmAction(msg, okLabel = t('common.delete'), title = t('confirm.tit
       if (activeConfirmResolve !== finish) return;
       activeConfirmResolve = null;
       backdrop.hidden = true;
+      input?.remove();
       if (shell) {
         shell.inert = false;
         shell.removeAttribute?.('aria-hidden');
@@ -4079,7 +4122,7 @@ function confirmAction(msg, okLabel = t('common.delete'), title = t('confirm.tit
       }
       resolve(result);
     };
-    const onOk = () => finish(true);
+    const onOk = () => { if (!input || input.reportValidity()) finish(true); };
     const onCancel = () => finish(false);
     const onBackdropPointerDown = (e) => { backdropPointerDown = e.target === backdrop; };
     const onBackdrop = (e) => { if (e.target === backdrop && backdropPointerDown) finish(false); };
@@ -4088,17 +4131,20 @@ function confirmAction(msg, okLabel = t('common.delete'), title = t('confirm.tit
         e.preventDefault?.();
         e.stopPropagation?.();
         finish(false);
+      } else if (input && e.target === input && e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        onOk();
       } else if (e.key === 'Tab') {
         const active = document.activeElement;
-        if (e.shiftKey && active === cancelBtn) {
+        if (e.shiftKey && active === first) {
           e.preventDefault?.();
           okBtn.focus?.();
         } else if (!e.shiftKey && active === okBtn) {
           e.preventDefault?.();
-          cancelBtn.focus?.();
-        } else if (active !== cancelBtn && active !== okBtn) {
+          first.focus?.();
+        } else if (active !== first && active !== cancelBtn && active !== okBtn) {
           e.preventDefault?.();
-          cancelBtn.focus?.();
+          first.focus?.();
         }
       }
     };
@@ -4155,6 +4201,7 @@ async function api(path, method = 'GET', body) {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.offline) {
+    /** @type {Error & {status?: number, data?: unknown, offline?: boolean}} */
     const err = new Error(data.error || ('HTTP ' + res.status));
     err.status = res.status;
     err.data = data;
@@ -4217,6 +4264,7 @@ function updateInfo() {
 }
 
 function updateCommand() {
+  /** @type {{userAgentData?: {platform?: string}, platform?: string, userAgent?: string}} */
   const nav = window.navigator || {};
   const probe = String((nav.userAgentData && nav.userAgentData.platform) || nav.platform || nav.userAgent || '');
   return /win/i.test(probe) ? UPDATE_CMD_WIN : UPDATE_CMD_UNIX;
@@ -4636,7 +4684,7 @@ function renderAll(isBackgroundPoll = false) {
   if (!state.dirty && state.config) {
     const provHost = $('#providers-list');
     const provBusy = isBackgroundPoll && (isConfirmOpen() || (provHost && (provHost.contains(document.activeElement) || !!provHost.querySelector('button:disabled'))));
-    const provSig = JSON.stringify({ p: state.config.providers, a: (ov.chatgptAccounts || []).map((a) => [a.id, a.email, a.status, a.disabled, a.cooldownUntil]) });
+    const provSig = JSON.stringify({ p: state.config.providers, a: (ov.chatgptAccounts || []).map((a) => [a.id, chatGPTAccountName(a), a.status, a.disabled, a.cooldownUntil]) });
     if (!provBusy && (!isBackgroundPoll || provSig !== state.lastProvidersSig)) {
       state.lastProvidersSig = provSig;
       renderProviders();
@@ -4675,7 +4723,7 @@ function providerKindLabel(p) {
     const accounts = state.overview?.chatgptAccounts || [];
     if (p.accountId) {
       const pinned = accounts.find((a) => a.id === p.accountId);
-      return t('provider.kind_chatgpt_pinned', { account: pinned ? (pinned.email || pinned.name || pinned.id) : p.accountId });
+      return t('provider.kind_chatgpt_pinned', { account: pinned ? chatGPTAccountName(pinned) : p.accountId });
     }
     const now = Date.now();
     const ready = accounts.filter((a) => !a.disabled && a.status === 'connected' && !(a.cooldownUntil > now)).length;
@@ -4694,7 +4742,7 @@ function renderModelCatalog() {
   const host = $('#models-catalog');
   if (!host) return;
   const countEl = $('#catalog-count');
-  const active = document.activeElement;
+  const active = /** @type {HTMLElement | null} */ (document.activeElement);
   const focusTarget = active && host.contains?.(active) ? {
     id: active.id || '',
     cls: ['cat-en', 'cat-test', 'cat-configure'].find((name) => active.classList?.contains(name)) || '',
@@ -4811,13 +4859,13 @@ function renderModelCatalog() {
       setTab('connect');
       renderProviders();
       requestAnimationFrame(() => {
-        const card = Array.from(document.querySelectorAll('.prov-card')).find((x) => x.dataset.pid === pid);
+        const card = Array.from(/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.prov-card'))).find((x) => x.dataset.pid === pid);
         if (card) {
           card.scrollIntoView({ behavior: 'smooth', block: 'start' });
           card.classList.remove('target-flash');
           void card.offsetWidth;
           card.classList.add('target-flash');
-          const firstInput = card.querySelector('.p-name, .p-url, .p-key');
+          const firstInput = /** @type {HTMLInputElement | null} */ (card.querySelector('.p-name, .p-url, .p-key'));
           if (firstInput) firstInput.focus({ preventScroll: true });
         }
       });
@@ -4887,13 +4935,13 @@ async function toggleCatalogModel(pid, mid, checkboxEl) {
         draftModel.enabled = nextEnabled;
         const pi = (state.config.providers || []).indexOf(draftProvider);
         const mi = (draftProvider.models || []).indexOf(draftModel);
-        const card = Array.from(document.querySelectorAll('#providers-list .prov-card')).find(
+        const card = Array.from(/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#providers-list .prov-card'))).find(
           (el) => el.dataset.pid === pid || (pi >= 0 && Number(el.dataset.pi) === pi)
         );
-        const item = card && Array.from(card.querySelectorAll('.model-item')).find(
+        const item = card && Array.from(/** @type {NodeListOf<HTMLElement>} */ (card.querySelectorAll('.model-item'))).find(
           (el) => el.dataset.mkey === key || (mi >= 0 && Number(el.dataset.mi) === mi)
         );
-        const mCheckbox = item?.querySelector('.m-en');
+        const mCheckbox = /** @type {HTMLInputElement | null} */ (item?.querySelector('.m-en'));
         if (mCheckbox) mCheckbox.checked = nextEnabled;
       }
       state.dirty = true;
@@ -4926,11 +4974,11 @@ async function toggleCatalogModel(pid, mid, checkboxEl) {
       state.savingConfig = false;
       state.savingModelKey = '';
       state.savingModelEnabled = null;
-      const active = document.activeElement;
+      const active = /** @type {HTMLElement | null} */ (document.activeElement);
       const shouldRefocusOrigin = !active || active === document.body ||
         (active.classList?.contains?.('cat-en') && active.dataset?.p === pid && active.dataset?.m === mid);
       renderModelCatalog();
-      const ref = Array.from(document.querySelectorAll('#models-catalog .cat-en')).find(
+      const ref = Array.from(/** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('#models-catalog .cat-en'))).find(
         (x) => x.dataset.p === pid && x.dataset.m === mid
       );
       if (shouldRefocusOrigin && ref && !ref.disabled) ref.focus({ preventScroll: true });
@@ -5259,8 +5307,8 @@ function renderChatGPTQuotaSection(providerId) {
 
     return '<div class="usage-acct-card">' +
       '<div class="usage-acct-head">' +
-        '<span class="acct-name">' + esc(a.email || a.name || a.id) + '</span>' +
-        '<span class="badge b-gray">' + esc(a.authMode || 'codex') + (plan ? ' · ' + esc(plan) : '') + '</span>' +
+        '<span class="acct-name acct-workspace">' + esc(chatGPTAccountName(a, plan)) + '</span>' +
+        '<span class="badge b-gray">' + esc(a.authMode || 'siwc') + '</span>' +
         statusBadge +
         creditsBadge +
       '</div>' +
@@ -5591,7 +5639,7 @@ function renderProviders() {
       '<div class="field"><label>' + esc(t('provider.chatgpt_account')) + '</label>' +
         '<select class="p-account">' +
           '<option value="" ' + (!p.accountId ? 'selected' : '') + '>' + esc(t('provider.pool_all')) + '</option>' +
-          accounts.map((a) => '<option value="' + esc(a.id) + '" ' + (p.accountId === a.id ? 'selected' : '') + '>' + esc(a.email || a.name || a.id) + '</option>').join('') +
+          accounts.map((a) => '<option value="' + esc(a.id) + '" ' + (p.accountId === a.id ? 'selected' : '') + '>' + esc(chatGPTAccountName(a)) + '</option>').join('') +
         '</select>' +
       '</div>'
     ) : '';
@@ -6480,12 +6528,12 @@ function rerenderRoutingFormPreservingDrafts() {
   const snapshot = captureRoutingFormValues();
   renderRoutingForm();
   for (const [id, saved] of Object.entries(snapshot.values)) {
-    const el = document.getElementById(id);
+    const el = /** @type {HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null} */ (document.getElementById(id));
     if (!el) continue;
-    if (Object.prototype.hasOwnProperty.call(saved, 'checked')) el.checked = saved.checked;
+    if (Object.prototype.hasOwnProperty.call(saved, 'checked')) /** @type {HTMLInputElement} */ (el).checked = saved.checked;
     else if (el.tagName === 'SELECT' && /^rt-subagent-.+-effort$/.test(id)) setSubagentEffortSelect(el, saved.value);
     else {
-      if (el.tagName === 'SELECT' && saved.value && !Array.from(el.options).some((option) => option.value === saved.value)) {
+      if (el.tagName === 'SELECT' && saved.value && !Array.from(/** @type {HTMLSelectElement} */ (el).options).some((option) => option.value === saved.value)) {
         const option = document.createElement('option');
         option.value = saved.value;
         option.textContent = saved.value;
@@ -6865,7 +6913,7 @@ async function runProbe(providerOrId, modelId, btn) {
       const hadFocus = document.activeElement === btn;
       renderModelCatalog();
       if (hadFocus && payload.providerId && payload.modelId) {
-        const nextBtn = Array.from(document.querySelectorAll('#models-catalog .cat-test')).find(
+        const nextBtn = Array.from(/** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('#models-catalog .cat-test'))).find(
           (x) => x.dataset.p === payload.providerId && x.dataset.m === payload.modelId
         );
         if (nextBtn) nextBtn.focus();
@@ -6903,6 +6951,87 @@ async function runToolTest(providerOrId, modelId, btn) {
 }
 
 /* ---------- ChatGPT OAuth Pool ---------- */
+// Display only: requests and provider pins always use the full local row ID.
+function chatGPTAccountName(a, plan = a.planType) {
+  return [a.workspaceLabel || a.workspaceName, a.email || a.name || (!a.workspaceTag && a.id),
+    plan, a.workspaceTag && '#' + a.workspaceTag].filter(Boolean).join(' · ');
+}
+
+function notifyCodexSaved(account) {
+  const name = chatGPTAccountName(account);
+  toast(account.updatedExisting ? t('account.workspace_updated', { name }) : t('account.workspace_added', { name }));
+}
+
+async function editWorkspaceLabel(account) {
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.autocomplete = 'off';
+  input.setAttribute('aria-label', t('account.workspace_label'));
+  input.value = account.workspaceLabel || '';
+  input.oninput = () => {
+    // Count Unicode code points, not HTML maxlength's UTF-16 code units.
+    const invalid = Array.from(input.value.trim()).length > 64 || /\p{Cc}/u.test(input.value);
+    input.setCustomValidity(invalid ? t('account.workspace_label_invalid') : '');
+  };
+  const msg = t('account.workspace_label_hint', { name: chatGPTAccountName(account) });
+  if (!(await confirmAction(msg, t('account.workspace_save'), t('account.workspace_label'), { input, primary: true }))) return;
+  try {
+    await api('/api/chatgpt/label', 'POST', { accountId: account.id, label: input.value.trim() });
+    toast(t('account.workspace_label_saved'));
+    loadAll(true);
+  } catch (err) { toast(t('account.workspace_label_failed', { error: err.message }), 'err'); }
+}
+
+async function signInChatGPT(target = null) {
+  const btn = $('#btn-chatgpt-signin');
+  if (btn.disabled) return toast(t('account.signin_in_progress'), 'err');
+  if (target) {
+    const name = chatGPTAccountName(target);
+    const msg = target.workspaceMissing ? t('account.workspace_bind', { name }) : t('account.confirm_reauth', { name });
+    if (!(await confirmAction(msg, t('account.reauth_btn'), t('account.reauth_btn'), { primary: true }))) return;
+  }
+  const urlBox = $('#chatgpt-signin-url');
+  const urlLink = $('#chatgpt-signin-link');
+  btn.disabled = true;
+  btn.textContent = t('account.browser_btn');
+  try {
+    const mode = target ? (target.authMode || 'siwc') : ($('#chatgpt-auth-mode')?.value || 'codex');
+    const body = target ? { mode, accountId: target.id } : { mode };
+    const start = await api('/api/chatgpt/signin', 'POST', body);
+    const startedAt = start.status?.startedAt;
+    if (!startedAt) throw new Error(t('account.signin_stopped'));
+    const deadline = Date.now() + 610000;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const st = (await api('/api/chatgpt/signin/status', 'GET')).status || {};
+      // Status is global to the gateway. Never display another flow's URL or result.
+      if (st.startedAt !== startedAt) throw new Error(t('account.signin_stopped'));
+      if (st.loginUrl && /^https?:\/\//i.test(st.loginUrl) && urlBox && urlLink) {
+        urlLink.href = st.loginUrl;
+        urlBox.classList.remove('hidden');
+      }
+      if (st.status === 'success') {
+        if (!st.account?.id || (target && st.account.id !== target.id)) throw new Error(t('account.workspace_mismatch'));
+        if (mode === 'codex') notifyCodexSaved(st.account);
+        else toast(t('account.signed_in_toast', { name: chatGPTAccountName(st.account) }));
+        loadAll(true);
+        break;
+      }
+      if (st.status === 'error' || st.status === 'cancelled') throw new Error(st.error || t('account.signin_status_err', { status: st.status }));
+      if (st.status === 'idle') throw new Error(t('account.signin_stopped'));
+      if (Date.now() > deadline) throw new Error(t('account.signin_timeout'));
+    }
+  } catch (err) {
+    if (err.status === 409 && err.data?.conflict) toast(t('account.signin_in_progress'), 'err');
+    else toast(t('account.chatgpt_signin_failed', { error: err.message }), 'err');
+  } finally {
+    if (urlBox) urlBox.classList.add('hidden');
+    if (urlLink) urlLink.href = '#';
+    btn.disabled = false;
+    btn.textContent = t('account.add_btn');
+  }
+}
+
 function fmtCooldown(ms) {
   const sec = Math.max(0, Math.ceil(ms / 1000));
   if (sec >= 60) return t('common.cooldown_ms', { m: Math.floor(sec / 60), s: sec % 60 });
@@ -6945,7 +7074,7 @@ function renderChatGPTAccounts() {
   }
   el.innerHTML = list.map((a, i) => {
     const cooling = a.cooldownUntil > now;
-    const acctName = a.email || a.name || a.id;
+    const acctName = chatGPTAccountName(a);
     let statusBadge;
     if (a.disabled) statusBadge = '<span class="badge b-gray">' + esc(t('account.status_disabled')) + '</span>';
     else if (a.status === 'reauth_required') statusBadge = '<span class="badge b-err">' + esc(t('account.status_reauth')) + '</span>';
@@ -6956,11 +7085,13 @@ function renderChatGPTAccounts() {
         '<input type="checkbox" class="cgpt-en" aria-label="' + esc(t('account.enable_aria', { name: acctName })) + '" data-id="' + esc(a.id) + '" ' + (a.disabled ? '' : 'checked') + ' />' +
         '<span class="switch-track" aria-hidden="true"></span>' +
       '</label>' +
-      '<span class="acct-name">' + esc(acctName) + '</span>' +
-      '<span class="badge b-gray">' + esc(a.authMode || 'codex') + (a.planType ? ' · ' + esc(a.planType) : '') + '</span>' +
+      '<span class="acct-name acct-workspace">' + esc(acctName) + '</span>' +
+      '<span class="badge b-gray">' + esc(a.authMode || 'siwc') + '</span>' +
       statusBadge +
       (cooling && !a.disabled ? '<button type="button" class="btn btn-sm cgpt-reset" data-id="' + esc(a.id) + '">' + esc(t('account.reset_btn')) + '</button>' : '') +
-      (a.status === 'reauth_required' ? '<button type="button" class="btn btn-sm cgpt-reauth" data-id="' + esc(a.id) + '">' + esc(t('account.reauth_btn')) + '</button>' : '') +
+      (a.workspaceMissing ? '<span class="mut">' + esc(t('account.workspace_missing')) + '</span>' : '') +
+      (a.authMode === 'codex' ? '<button type="button" class="btn btn-sm cgpt-label" data-id="' + esc(a.id) + '">' + esc(t('account.workspace_label')) + '</button>' : '') +
+      (a.authMode === 'codex' || a.status === 'reauth_required' ? '<button type="button" class="btn btn-sm cgpt-reauth" data-id="' + esc(a.id) + '">' + esc(t('account.reauth_btn')) + '</button>' : '') +
       (Number(a.requestCount) ? '<span class="badge b-gray" title="' + esc(t('account.session_reqs_title')) + '">' + esc(t('account.acct_foot_metrics', { reqs: Number(a.requestCount) })) + '</span>' : '') +
       '<span class="spacer"></span>' +
       '<button type="button" class="icon-btn sm cgpt-up" data-i="' + i + '" title="' + esc(t('account.move_up_title')) + '" aria-label="' + esc(t('account.move_up_aria')) + '" ' + (i === 0 ? 'disabled' : '') + '>↑</button>' +
@@ -6987,13 +7118,13 @@ function renderChatGPTAccounts() {
       } catch (err) { toast(t('account.reset_failed', { error: err.message }), 'err'); }
     };
   });
+  el.querySelectorAll?.('.cgpt-label').forEach((b) => {
+    const account = list.find((a) => a.id === b.dataset.id);
+    if (account) b.onclick = () => editWorkspaceLabel(account);
+  });
   el.querySelectorAll?.('.cgpt-reauth').forEach((b) => {
-    b.onclick = () => {
-      const mode = list.find((a) => a.id === b.dataset.id)?.authMode || 'codex';
-      const modeSel = $('#chatgpt-auth-mode');
-      if (modeSel) modeSel.value = mode;
-      $('#btn-chatgpt-signin').click();
-    };
+    const account = list.find((a) => a.id === b.dataset.id);
+    if (account) b.onclick = () => signInChatGPT(account);
   });
   const reorder = async (from, to) => {
     const ids = list.map((a) => a.id);
@@ -7011,7 +7142,7 @@ function renderChatGPTAccounts() {
     b.onclick = async () => {
       const accountId = b.dataset.id;
       const account = list.find((a) => a.id === accountId);
-      if (!(await confirmAction(t('account.confirm_signout', { name: account?.email || account?.name || accountId }), t('account.sign_out'), t('account.confirm_signout_title')))) return;
+      if (!(await confirmAction(t('account.confirm_signout', { name: account ? chatGPTAccountName(account) : accountId }), t('account.sign_out'), t('account.confirm_signout_title')))) return;
       if (state.overview?.chatgptAccounts && !state.overview.chatgptAccounts.some((a) => a.id === accountId)) return;
       b.disabled = true;
       try {
@@ -7030,7 +7161,7 @@ setInterval(() => {
   if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
   const now = Date.now();
   document.querySelectorAll('[data-cooldown-until]').forEach((el) => {
-    const until = Number(el.dataset.cooldownUntil || 0);
+    const until = Number(/** @type {HTMLElement} */ (el).dataset.cooldownUntil || 0);
     if (until <= now) { el.textContent = t('account.status_ready'); el.className = 'badge b-ok'; return; }
     el.textContent = t('account.status_cooldown', { time: fmtCooldown(until - now) });
   });
@@ -7257,45 +7388,7 @@ function init() {
   $('#btn-add-provider').onclick = () => addProviderPreset($('#preset-select').value);
   $('#btn-detect-local').onclick = (e) => detectLocalRuntimes(e.currentTarget);
 
-  $('#btn-chatgpt-signin').onclick = async (e) => {
-    const btn = e.currentTarget;
-    const urlBox = $('#chatgpt-signin-url');
-    const urlLink = $('#chatgpt-signin-link');
-    btn.disabled = true;
-    btn.textContent = t('account.browser_btn');
-    try {
-      const mode = $('#chatgpt-auth-mode')?.value || 'codex';
-      try {
-        await api('/api/chatgpt/signin', 'POST', { mode });
-      } catch (startErr) {
-        if (!(startErr.status === 409 || startErr.data?.conflict)) throw startErr;
-        toast(t('account.signin_in_progress'));
-      }
-      const deadline = Date.now() + 610000;
-      for (;;) {
-        await new Promise((r) => setTimeout(r, 1500));
-        const st = (await api('/api/chatgpt/signin/status', 'GET')).status || {};
-        if (st.loginUrl && /^https?:\/\//i.test(st.loginUrl) && urlBox && urlLink) {
-          urlLink.href = st.loginUrl;
-          urlBox.classList.remove('hidden');
-        }
-        if (st.status === 'success') {
-          toast(t('account.signed_in_toast', { name: st.account?.email || st.account?.id || '' }));
-          loadAll(true);
-          break;
-        }
-        if (st.status === 'error' || st.status === 'cancelled') throw new Error(st.error || t('account.signin_status_err', { status: st.status }));
-        if (st.status === 'idle') throw new Error(t('account.signin_stopped'));
-        if (Date.now() > deadline) throw new Error(t('account.signin_timeout'));
-      }
-    } catch (err) {
-      toast(t('account.chatgpt_signin_failed', { error: err.message }), 'err');
-    } finally {
-      if (urlBox) urlBox.classList.add('hidden');
-      btn.disabled = false;
-      btn.textContent = t('account.add_btn');
-    }
-  };
+  $('#btn-chatgpt-signin').onclick = () => signInChatGPT();
   $('#btn-chatgpt-cancel').onclick = async () => {
     try {
       await api('/api/chatgpt/cancel', 'POST', {});
@@ -7423,7 +7516,7 @@ function init() {
     try {
       const res = await api('/api/chatgpt/import-codex', 'POST', {});
       if (!res.ok) throw new Error(res.error || 'Import failed');
-      toast(t('account.codex_imported', { name: res.account?.email || res.account?.id || '' }));
+      notifyCodexSaved(res.account);
       loadAll(true);
     } catch (err) { toast(t('account.codex_import_failed', { error: err.message }), 'err'); }
     finally { btn.disabled = false; btn.textContent = t('account.import_codex'); }
@@ -7434,7 +7527,8 @@ function init() {
     btn.disabled = true;
     btn.textContent = t('common.fetching');
     try {
-      const res = await api('/api/chatgpt/models', 'POST', {});
+      const pinned = state.config.providers.find((p) => p.id === 'chatgpt-sub')?.accountId;
+      const res = await api('/api/chatgpt/models', 'POST', pinned ? { accountId: pinned } : {});
       if (!res.ok) throw new Error(res.error || 'Failed to fetch models');
       const list = res.models || [];
       if (!list.length) { toast(t('account.no_sub_models'), 'err'); return; }

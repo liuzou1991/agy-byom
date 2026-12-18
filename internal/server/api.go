@@ -1682,6 +1682,23 @@ func (s *Server) handleChatGPTPool(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pool": pool})
 }
 
+func (s *Server) handleChatGPTLabel(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		AccountID string  `json:"accountId"`
+		Label     *string `json:"label"` // Only an explicit empty string clears a label.
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&body); err != nil || strings.TrimSpace(body.AccountID) == "" || body.Label == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "accountId and label are required"})
+		return
+	}
+	accounts, err := s.siwc.SetWorkspaceLabel(strings.TrimSpace(body.AccountID), *body.Label)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "accounts": accounts})
+}
+
 // handleChatGPTToggle enables/disables one account for pool selection.
 func (s *Server) handleChatGPTToggle(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -1750,7 +1767,11 @@ func (s *Server) handleChatGPTSignIn(w http.ResponseWriter, r *http.Request) {
 		Reconsent bool   `json:"reconsent"`
 		Mode      string `json:"mode"`
 	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&body)
+	// Do not turn a malformed targeted reauthorization into an untargeted login.
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&body); err != nil && err != io.EOF {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid ChatGPT sign-in request"})
+		return
+	}
 	mode := strings.ToLower(strings.TrimSpace(body.Mode))
 	if mode == "" {
 		mode = auth.AuthModeCodex
