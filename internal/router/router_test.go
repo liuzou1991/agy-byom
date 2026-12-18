@@ -641,3 +641,32 @@ func TestCompactionRoutingAndEffortPrecedence(t *testing.T) {
 		})
 	}
 }
+
+func TestCodexFastPreservesTierRoutes(t *testing.T) {
+	cfg := testConfig()
+	p := &cfg.Providers[1]
+	p.AuthType = "chatgpt-oauth"
+	m := &p.Models[0]
+	m.Alias, m.CodexFastSupported = "BYOM", true
+	for _, on := range []bool{false, true} {
+		m.CodexFastMode = on
+		plan, err := Resolve(cfg, "byom-fast", protocol.RequestSignals{}, nil)
+		if err != nil || plan.Primary.Reason != "tier:flash" || plan.Primary.Ref != cfg.Routing.TierMap["flash"] || plan.Primary.CodexFast {
+			t.Fatalf("Fast=%v: got %+v, %v", on, plan.Primary, err)
+		}
+	}
+	plan, err := Resolve(cfg, "codex-byom-fast", protocol.RequestSignals{}, nil)
+	if err != nil || !plan.Primary.CodexFast || plan.Primary.Model.ID != m.ID {
+		t.Fatalf("Fast alias: got %+v, %v", plan.Primary, err)
+	}
+	m.Alias = "gemini-4-flash-lite"
+	plan, err = Resolve(cfg, "codex-gemini-4-flashlite-fast", protocol.RequestSignals{}, nil)
+	if err != nil || !plan.Primary.CodexFast {
+		t.Fatalf("generated alias triggered background routing: %+v, %v", plan.Primary, err)
+	}
+	m.Alias = "byom-fast"
+	plan, err = Resolve(cfg, "byom-fast", protocol.RequestSignals{}, nil)
+	if err != nil || plan.Primary.Reason != "direct" || plan.Primary.Model.ID != m.ID || plan.Primary.CodexFast {
+		t.Fatalf("explicit alias: got %+v, %v", plan.Primary, err)
+	}
+}

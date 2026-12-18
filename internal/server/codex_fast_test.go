@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"agy-byom/internal/antigravity"
+	"agy-byom/internal/auth"
 	"agy-byom/internal/config"
 	"agy-byom/internal/protocol"
 	"agy-byom/internal/router"
@@ -212,5 +213,88 @@ func TestCodexFastIgnoresSIWC(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1beta/models/astra-fast@high:generateContent", strings.NewReader(siwcTestBody)))
 	if rec.Code != http.StatusOK || srv.telemetry.Summary(1).RecentRequests[0].RequestedTier != "" {
 		t.Fatalf("unexpected SIWC response: %s", rec.Body.String())
+	}
+}
+
+func TestCodexFastPoolExhaustion(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		calls       int32
+		lastAccount string
+	}{
+		{"pinned", 1, "chatgpt-codex-t1"},
+		{"pool", 2, "chatgpt-codex-p2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if (&codexCapture{}).record(r)["service_tier"] != "priority" {
+					t.Error("missing outbound priority tier")
+				}
+				http.Error(w, `{"error":{"type":"usage_limit_reached","resets_in_seconds":1800}}`, http.StatusTooManyRequests)
+			}))
+			defer backend.Close()
+			issuer := newFakeSIWCIssuer(t)
+			var srv *Server
+			if tc.calls == 1 {
+				srv = newCodexTestServer(t, issuer, backend.URL)
+			} else {
+				srv = newCodexPoolTestServer(t, issuer, backend.URL, auth.PoolConfig{})
+			}
+			cfg := srv.store.Get()
+			enableTestFast(&cfg)
+			if err := srv.store.Save(cfg); err != nil {
+				t.Fatal(err)
+			}
+			// The next request sees only cooling accounts and sends nothing.
+			for _, want := range []struct{ tier, account string }{{"priority", tc.lastAccount}, {"", ""}} {
+				rec := postGenerate(t, srv, "astra-fast@high", "generateContent")
+				ev := srv.telemetry.Summary(1).RecentRequests[0]
+				if rec.Code != http.StatusTooManyRequests || calls.Load() != tc.calls || ev.RequestedTier != want.tier || ev.AccountID != want.account || ev.ServiceTier != "" {
+					t.Fatalf("status=%d calls=%d event=%+v", rec.Code, calls.Load(), ev)
+				}
+			}
+		})
+	}
+}
+
+func TestCodexFastInvalidEndpointHasNoRequestedTier(t *testing.T) {
+	srv := newCodexTestServer(t, newFakeSIWCIssuer(t), "http://invalid%zz")
+	cfg := srv.store.Get()
+	enableTestFast(&cfg)
+	if err := srv.store.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	rec := postGenerate(t, srv, "astra-fast@high", "generateContent")
+	if ev := srv.telemetry.Summary(1).RecentRequests[0]; rec.Code != http.StatusBadRequest || ev.RequestedTier != "" {
+		t.Fatalf("status=%d event=%+v", rec.Code, ev)
+	}
+}
+
+func TestCodexFastKeepsFlashWireRequest(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		payload := (&codexCapture{}).record(r)
+		if payload["model"] != "lite" || payload["service_tier"] != nil {
+			t.Errorf("byom-fast sent model=%v tier=%v", payload["model"], payload["service_tier"])
+		}
+		codexSSE(w, "ok")
+	}))
+	defer backend.Close()
+	srv := newCodexTestServer(t, newFakeSIWCIssuer(t), backend.URL)
+	cfg := srv.store.Get()
+	enableTestFast(&cfg)
+	p := &cfg.Providers[0]
+	p.Models[0].Alias = "byom"
+	p.Models = append(p.Models, config.ModelConfig{ID: "lite", Alias: "lite", Name: "Lite", Enabled: true})
+	cfg.Routing.TierMap = map[string]string{"flash": p.ID + "/lite"}
+	for _, on := range []bool{false, true} {
+		p.Models[0].CodexFastMode = on
+		if err := srv.store.Save(cfg); err != nil {
+			t.Fatal(err)
+		}
+		if rec := postGenerate(t, srv, "byom-fast", "generateContent"); rec.Code != http.StatusOK {
+			t.Fatalf("Fast=%v: status=%d", on, rec.Code)
+		}
 	}
 }

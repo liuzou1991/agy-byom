@@ -970,6 +970,8 @@ func (s *Server) executeResponsesTargetWithEffort(
 	// breaker while another account can still serve the request.
 	excludeIDs := make(map[string]bool)
 	var lastStatus int
+	var lastUsage protocol.UsageSnapshot
+	var lastAccountID string
 	var lastErr error
 	for attempt := 0; attempt < 32; attempt++ {
 		ti, terr := s.siwc.SelectPoolCandidate(ctx, target.Provider.AccountID, target.Model.ID, excludeIDs)
@@ -977,22 +979,19 @@ func (s *Server) executeResponsesTargetWithEffort(
 			var pe *auth.PoolExhaustedError
 			if errors.As(terr, &pe) && (lastStatus == http.StatusTooManyRequests || len(excludeIDs) == 0) {
 				// All accounts cooling down: surface 429 + earliest reset.
-				return http.StatusTooManyRequests, 0, protocol.UsageSnapshot{}, "", pe
+				return http.StatusTooManyRequests, 0, lastUsage, lastAccountID, pe
 			}
 			if len(excludeIDs) > 0 && lastErr != nil {
 				// Every candidate failed this request: surface the last real
 				// upstream error (keeps single-account 401 semantics).
-				return lastStatus, 0, protocol.UsageSnapshot{}, "", lastErr
+				return lastStatus, 0, lastUsage, lastAccountID, lastErr
 			}
 			if errors.As(terr, &pe) {
-				return http.StatusTooManyRequests, 0, protocol.UsageSnapshot{}, "", pe
+				return http.StatusTooManyRequests, 0, lastUsage, lastAccountID, pe
 			}
 			return http.StatusUnauthorized, 0, protocol.UsageSnapshot{}, "", terr
 		}
 		status, ttft, usage, err := s.executeResponsesOnce(ctx, w, cfg, gReq, target, isStream, wantSSE, ti, true, approxInputTokens, actualEffort)
-		if target.CodexFast && ti.AuthMode == auth.AuthModeCodex {
-			usage.RequestedTier = "priority"
-		}
 		if err == nil {
 			s.siwc.MarkAccountSuccess(ti.Account.ID, target.Model.ID)
 			return status, ttft, usage, ti.Account.ID, nil
@@ -1002,6 +1001,7 @@ func (s *Server) executeResponsesTargetWithEffort(
 			return status, ttft, usage, ti.Account.ID, err
 		}
 		lastStatus, lastErr = status, err
+		lastUsage, lastAccountID = usage, ti.Account.ID
 		var af *accountUpstreamFailure
 		if errors.As(err, &af) {
 			shouldFailover, _ := s.siwc.MarkAccountFailed(ti.Account.ID, target.Model.ID, af.Status, af.Body, af.RetryAfter)
@@ -1020,7 +1020,7 @@ func (s *Server) executeResponsesTargetWithEffort(
 		lastErr = errors.New("ChatGPT account pool exhausted")
 		lastStatus = http.StatusTooManyRequests
 	}
-	return lastStatus, 0, protocol.UsageSnapshot{}, "", lastErr
+	return lastStatus, 0, lastUsage, lastAccountID, lastErr
 }
 
 // accountUpstreamFailure carries the raw upstream error body so the pool can
@@ -1050,7 +1050,7 @@ func (s *Server) executeResponsesOnce(
 	isSIWC bool,
 	approxInputTokens int,
 	actualEffort *string,
-) (int, int64, protocol.UsageSnapshot, error) {
+) (statusCode int, ttftMs int64, result protocol.UsageSnapshot, callErr error) {
 	baseURL, err := config.ExpandProviderURL(target.Provider.BaseURL, target.Provider.AccountID)
 	if err != nil {
 		return http.StatusBadRequest, 0, protocol.UsageSnapshot{}, err
@@ -1134,6 +1134,9 @@ func (s *Server) executeResponsesOnce(
 		// rate-limited account only burns quota.
 		retries = 0
 	}
+	// Preserve the dispatched tier even when an error returns no response usage.
+	var requestedTier string
+	defer func() { result.RequestedTier = requestedTier }()
 	refreshedOn401 := false
 	var resp *http.Response
 	var reqErr error
@@ -1157,6 +1160,7 @@ func (s *Server) executeResponsesOnce(
 		}
 		applyProviderAuth(httpReq, prov)
 
+		requestedTier = rReq.ServiceTier
 		resp, reqErr = s.httpClient.Do(httpReq)
 		// A subscription token can be revoked server-side before its stated
 		// expiry: force one refresh-token exchange and retry a single time.

@@ -100,6 +100,43 @@ const discover = async (models, authMode = 'codex', generic = false) => {
     assert.ok(retained && !retained.codexFastSupported && !retained.codexFastMode);
     assert.deepEqual(state.config.providers[1], saved.providers[1]);
   }
+  state.config = structuredClone(saved);
+  ctx.setModelID(state.config.providers[0], current(), 'test');
+  assert.equal(current().codexFastMode, true);
+  ctx.setModelID(state.config.providers[0], current(), 'another-model');
+  assert.equal(current().id, 'another-model');
+  assert.ok(!current().codexFastSupported && !current().codexFastMode);
+  assert.equal(current().systemPrompt, 'keep me');
+  for (const [auth, account] of [['bearer', 'pinned'], ['chatgpt-oauth', 'another'], ['chatgpt-oauth', '']]) {
+    state.config = structuredClone(saved);
+    const p = state.config.providers[0];
+    state.discovered[p.id] = { models: [model] };
+    ctx.setProviderAuth(p, p.auth, p.accountId);
+    assert.equal(current().codexFastMode, true);
+    ctx.setProviderAuth(p, auth, account);
+    assert.ok(!current().codexFastMode && !current().codexFastSupported && !state.discovered[p.id]);
+    assert.equal(current().systemPrompt, 'keep me');
+  }
+  state.config = structuredClone(saved);
+  ctx.setProviderAuth(state.config.providers[0], 'chatgpt-oauth', '');
+  let poolQuery;
+  ctx.api = async (path, method, body) => {
+    poolQuery = [path, body.accountId];
+    return { ok: true, models: [model], authMode: 'codex' };
+  };
+  const refresh = ctx.fetchModelsForProvider(0, {});
+  state.config = structuredClone(state.config);
+  await refresh;
+  assert.deepEqual(poolQuery, ['/api/chatgpt/models', '']);
+  assert.ok(current().codexFastSupported && !current().codexFastMode);
+  for (const generic of [true, false]) {
+    state.config = structuredClone(saved);
+    const p = state.config.providers[0];
+    const late = discover([model], 'codex', generic);
+    ctx.setProviderAuth(p, p.auth, 'another');
+    await late;
+    assert.ok(!current().codexFastSupported && !current().codexFastMode);
+  }
   state.config = { providers: [{ ...provider, models: [{ id: 'legacy' }] }] };
   ctx.renderModelCatalog();
   assert.match(host.innerHTML, /Configure.*Fetch.*Save &amp; Apply/);
@@ -108,5 +145,39 @@ const discover = async (models, authMode = 'codex', generic = false) => {
 	cmd := exec.Command(node, "-e", script, "../../plugin/sidecars/byom_studio/ui.html")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("Studio Codex Fast catalog and refresh: %v\n%s", err, out)
+	}
+}
+
+func TestCodexFastDraftIdentity(t *testing.T) {
+	for _, field := range []string{"label", "model", "account", "auth"} {
+		t.Run(field, func(t *testing.T) {
+			srv := newCodexTestServer(t, newFakeSIWCIssuer(t), "http://localhost.invalid")
+			cfg := srv.store.Get()
+			enableTestFast(&cfg)
+			if err := srv.store.Save(cfg); err != nil {
+				t.Fatal(err)
+			}
+			draft := srv.store.Get()
+			p := &draft.Providers[0]
+			switch field {
+			case "label":
+				p.Models[0].Name = "Renamed"
+			case "model":
+				p.Models[0].ID = "not-discovered"
+			case "account":
+				p.AccountID = "another-pin"
+			case "auth":
+				p.AuthType = "none"
+			}
+			saved, err := srv.store.UpdateFromAPI(draft)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := saved.Providers[0].Models[0]
+			want := field == "label"
+			if m.CodexFastSupported != want || m.CodexFastMode != want {
+				t.Fatal("unexpected Fast state after edit")
+			}
+		})
 	}
 }

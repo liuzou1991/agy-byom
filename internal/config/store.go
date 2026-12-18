@@ -230,6 +230,20 @@ func (s *Store) UpdateFromAPI(incoming Config) (Config, error) {
 		if err := ResolveProviderCredentials(p, existing[p.ID], false); err != nil {
 			return Config{}, err
 		}
+		// An older Studio can submit an existing opt-in after changing the
+		// upstream ID or pin. Newly discovered models start without opt-in.
+		if old := existing[p.ID]; old != nil && old.AuthType == "chatgpt-oauth" {
+			known := make(map[string]bool, len(old.Models))
+			for _, m := range old.Models {
+				known[m.ID] = true
+			}
+			for j := range p.Models {
+				m := &p.Models[j]
+				if p.AuthType != old.AuthType || (m.CodexFastMode && (p.AccountID != old.AccountID || !known[m.ID])) {
+					m.CodexFastMode, m.CodexFastSupported = false, false
+				}
+			}
+		}
 	}
 
 	if err := s.saveLocked(incoming); err != nil {

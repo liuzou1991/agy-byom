@@ -144,27 +144,17 @@ func pickerKey(s string) string {
 	return strings.TrimSuffix(b.String(), "-")
 }
 
-// expectedPickerModels lists the picker keys of every model the user expects
-// to see: enabled, in an enabled provider, and not hidden.
+// expectedPickerModels follows the same visibility and Fast rules as the catalog.
 func expectedPickerModels(cfg config.Config) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, p := range cfg.Providers {
-		if !p.Enabled {
-			continue
+	for _, m := range cfg.PickerModels() {
+		name := m.Alias
+		if name == "" {
+			name = m.ID
 		}
-		for _, m := range p.Models {
-			if !m.Enabled || m.Hidden {
-				continue
-			}
-			name := m.Alias
-			if name == "" {
-				name = m.ID
-			}
-			key := pickerKey(name)
-			if key == "" || seen[key] {
-				continue
-			}
+		key := pickerKey(name)
+		if key != "" && !seen[key] {
 			seen[key] = true
 			out = append(out, key)
 		}
@@ -172,40 +162,53 @@ func expectedPickerModels(cfg config.Config) []string {
 	return out
 }
 
-func rowMatches(id, key string) bool {
-	n := pickerKey(strings.TrimPrefix(id, "byom/"))
-	return n == key || strings.HasPrefix(n, key+"-") || strings.Contains(n, "-"+key+"-") || strings.HasSuffix(n, "-"+key)
+// Match one identity per row. A literal ID like sample-high wins before
+// interpreting a trailing effort; -fast is part of the identity, not an effort.
+func matchPickerRow(id string, expected map[string]bool) string {
+	key := pickerKey(id)
+	if _, ok := expected[key]; ok {
+		return key
+	}
+	if i := strings.LastIndexByte(key, '-'); i > 0 && config.IsSubagentEffortSupported(key[i+1:]) {
+		if _, ok := expected[key[:i]]; ok {
+			return key[:i]
+		}
+	}
+	return ""
 }
 
 // evaluatePicker decides how well agy's model list covers the enabled models.
 func evaluatePicker(cfg config.Config, rows []agyModelRow) pickerResult {
 	expected := expectedPickerModels(cfg)
 	res := pickerResult{Expected: len(expected)}
-	var byom []agyModelRow
-	for _, r := range rows {
-		if strings.HasPrefix(r.ID, "byom/") {
-			byom = append(byom, r)
-		}
+	found := make(map[string]bool, len(expected))
+	for _, key := range expected {
+		found[key] = false
 	}
-	res.Seen = len(byom)
-	if len(expected) == 0 {
-		res.Status = pickerIdle
-		return res
+	for _, r := range rows {
+		id, ok := strings.CutPrefix(r.ID, "byom/")
+		if !ok {
+			continue
+		}
+		res.Seen++
+		key := matchPickerRow(id, found)
+		// Catalog collisions can introduce a provider/model path.
+		if _, model, qualified := strings.Cut(id, "/"); key == "" && qualified {
+			key = matchPickerRow(model, found)
+		}
+		if key != "" {
+			found[key] = true
+		}
 	}
 	for _, key := range expected {
-		found := false
-		for _, r := range byom {
-			if rowMatches(r.ID, key) {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !found[key] {
 			res.Missing = append(res.Missing, key)
 		}
 	}
 	switch {
-	case len(byom) == 0:
+	case len(expected) == 0:
+		res.Status = pickerIdle
+	case res.Seen == 0:
 		res.Status = pickerEmpty
 		res.Missing = nil // everything is missing; the status already says so
 	case len(res.Missing) > 0:

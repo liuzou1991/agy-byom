@@ -858,7 +858,7 @@ func splitFlagArgs(fs *flag.FlagSet, args []string) (flags, positional []string)
 	return flags, positional
 }
 
-func chatGPTModelConfigs(infos []auth.ChatGPTModelInfo, existing *config.ProviderConfig, isCodex bool) []config.ModelConfig {
+func chatGPTModelConfigs(infos []auth.ChatGPTModelInfo, existing *config.ProviderConfig, isCodex bool, pin string) []config.ModelConfig {
 	defaultCtxWindow := 400000
 	if isCodex {
 		defaultCtxWindow = 272000
@@ -889,11 +889,13 @@ func chatGPTModelConfigs(infos []auth.ChatGPTModelInfo, existing *config.Provide
 		})
 	}
 	models = mergeChatGPTModels(models, existing)
-	if !isCodex {
-		// A switch to SIWC must also clear Fast on retained, unlisted models.
+	if !isCodex || (existing != nil && existing.AccountID != pin) {
+		// Retained entries after the fetched batch have not been rediscovered.
 		for i := range models {
-			models[i].CodexFastSupported = false
 			models[i].CodexFastMode = false
+			if !isCodex || i >= len(infos) {
+				models[i].CodexFastSupported = false
+			}
 		}
 	}
 	return models
@@ -1224,14 +1226,14 @@ func cmdChatGPT(args []string) error {
 					break
 				}
 			}
-			models := chatGPTModelConfigs(infos, existing, isCodex)
-			dedupeProviderAliases(cfg, "chatgpt-sub", "chatgpt", models)
 			// Default to pool mode (all enabled accounts rotate); an explicit
 			// --account pins the provider to that single account.
 			pinnedAccount := ""
 			if strings.TrimSpace(*accountID) != "" {
 				pinnedAccount = acc.ID
 			}
+			models := chatGPTModelConfigs(infos, existing, isCodex, pinnedAccount)
+			dedupeProviderAliases(cfg, "chatgpt-sub", "chatgpt", models)
 			prov := config.ProviderConfig{
 				ID: "chatgpt-sub", Name: "ChatGPT Subscription", Enabled: true,
 				API: "openai-responses", BaseURL: baseURL,

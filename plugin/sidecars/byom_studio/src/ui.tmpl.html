@@ -2815,6 +2815,30 @@ function supportsCodexFast(p, m) {
   return p.auth === 'chatgpt-oauth' && m.codexFastSupported === true;
 }
 
+// Fast is a property of the discovered model on this account, not its display alias.
+function clearCodexFast(m) {
+  delete m.codexFastSupported;
+  delete m.codexFastMode;
+}
+
+function setModelID(p, m, newId) {
+  if (!newId || newId === m.id) return;
+  const oldKey = p.id + '::' + m.id;
+  if (state.openModel[oldKey]) { state.openModel[p.id + '::' + newId] = true; delete state.openModel[oldKey]; }
+  clearCodexFast(m);
+  m.id = newId;
+}
+
+function setProviderAuth(p, auth, accountId) {
+  if ((p.auth === 'chatgpt-oauth' || auth === 'chatgpt-oauth') &&
+      (p.auth !== auth || (p.accountId || '') !== (accountId || ''))) {
+    for (const m of p.models || []) clearCodexFast(m);
+    delete state.discovered[p.id];
+  }
+  p.auth = auth;
+  p.accountId = accountId;
+}
+
 function renderModelCatalog() {
   if (typeof document === 'undefined') return;
   const host = $('#models-catalog');
@@ -3014,7 +3038,7 @@ async function toggleCatalogModel(pid, mid, checkboxEl, fast = false) {
       return;
     }
 
-    if (fast && !supportsCodexFast(savedProvider, savedModel)) {
+    if (fast && (!supportsCodexFast(savedProvider, savedModel) || (p.accountId || '') !== (savedProvider.accountId || ''))) {
       checkboxEl.checked = prevLocalEnabled;
       toast(t('catalog.fast_unsaved'), 'err');
       return;
@@ -3997,12 +4021,10 @@ function bindProviderEvents() {
         p.name = body.querySelector('.p-name').value.trim();
         p.baseUrl = body.querySelector('.p-url').value.trim();
         p.api = body.querySelector('.p-api').value;
-        p.auth = body.querySelector('.p-auth').value;
         p.apiKey = body.querySelector('.p-key').value.trim();
         const acctSel = body.querySelector('.p-account');
         const acctInput = body.querySelector('.p-account-id');
-        if (acctSel) p.accountId = acctSel.value;
-        else if (acctInput) p.accountId = acctInput.value.trim();
+        setProviderAuth(p, body.querySelector('.p-auth').value, acctSel?.value ?? acctInput?.value.trim() ?? p.accountId);
 
         const hdrs = {};
         body.querySelectorAll('.hdr-row').forEach((hr) => {
@@ -4020,12 +4042,7 @@ function bindProviderEvents() {
       const mi = Number(box.dataset.mi);
       const m = p && p.models[mi];
       if (!m) return;
-      const oldKey = p.id + '::' + m.id;
-      const newId = box.querySelector('.m-id').value.trim();
-      if (newId && newId !== m.id) {
-        if (state.openModel[oldKey]) { state.openModel[p.id + '::' + newId] = true; delete state.openModel[oldKey]; }
-        m.id = newId;
-      }
+      setModelID(p, m, box.querySelector('.m-id').value.trim());
       m.alias = box.querySelector('.m-alias').value.trim();
       m.name = box.querySelector('.m-name').value.trim();
       m.contextWindow = Number(box.querySelector('.m-ctx').value) || 200000;
@@ -4218,6 +4235,7 @@ function bindProviderEvents() {
       const p = getP();
       const disc = state.discovered[p.id];
       const addDiscovered = (dm) => {
+        if (state.discovered[p.id] !== disc) return false;
         p.models = p.models || [];
         if (p.models.some((m) => m.id === dm.id)) return false;
         const isGeminiModel = (p.baseUrl || '').toLowerCase().includes('generativelanguage.googleapis.com') && String(dm.id || '').toLowerCase().includes('gemini');
@@ -5227,12 +5245,15 @@ async function detectLocalRuntimes(btn) {
 }
 
 async function fetchModelsForProvider(pi, btn) {
-  const p = state.config.providers[pi];
+  let p = state.config.providers[pi];
   if (!p || !p.baseUrl) { toast(t('provider.need_base_url'), 'err'); return; }
   btn.disabled = true;
   btn.textContent = t('common.fetching');
   try {
-    const res = await api('/api/models', 'POST', {
+    const { id, auth, accountId } = p;
+    // The generic endpoint fills an empty accountId from the saved pin. Use
+    // the account endpoint so a draft switch to pool mode is respected.
+    const res = auth === 'chatgpt-oauth' ? await api('/api/chatgpt/models', 'POST', { accountId: accountId || '' }) : await api('/api/models', 'POST', {
       providerId: p.id,
       baseUrl: p.baseUrl,
       api: p.api,
@@ -5241,6 +5262,8 @@ async function fetchModelsForProvider(pi, btn) {
       accountId: p.accountId || '',
       customHeaders: p.customHeaders || {},
     });
+    p = state.config?.providers?.[pi];
+    if (!p || p.id !== id || p.auth !== auth || (p.accountId || '') !== (accountId || '')) return;
     if (!res.ok) throw new Error(res.error || t('provider.discovery_failed'));
     const discovered = res.models || [];
     if (!discovered.length) { toast(t('provider.no_models_returned'), 'err'); return; }
@@ -5600,7 +5623,8 @@ function init() {
     btn.disabled = true;
     btn.textContent = t('common.fetching');
     try {
-      const pinned = state.config.providers.find((p) => p.id === 'chatgpt-sub')?.accountId;
+      const original = state.config.providers.find((p) => p.id === 'chatgpt-sub');
+      const pinned = original?.accountId, auth = original?.auth;
       const res = await api('/api/chatgpt/models', 'POST', pinned ? { accountId: pinned } : {});
       if (!res.ok) throw new Error(res.error || 'Failed to fetch models');
       const list = res.models || [];
@@ -5609,6 +5633,7 @@ function init() {
       const defaultCtx = isCodex ? 272000 : 400000;
       const idx = state.config.providers.findIndex((p) => p.id === 'chatgpt-sub');
       const existing = idx >= 0 ? state.config.providers[idx] : null;
+      if (existing?.auth !== auth || (existing?.accountId || '') !== (pinned || '')) return;
       const existingById = new Map((existing?.models || []).map((m) => [m.id, m]));
       const batchUsed = new Set();
       for (const m of existing?.models || []) {

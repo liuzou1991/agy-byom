@@ -444,7 +444,7 @@ func TestChatGPTModelsAddCodexFast(t *testing.T) {
 	if err != nil || len(infos) != 1 {
 		t.Fatalf("discovery: %+v, err: %v", infos, err)
 	}
-	added := chatGPTModelConfigs(infos, nil, true)
+	added := chatGPTModelConfigs(infos, nil, true, "")
 	if len(added) != 1 || !added[0].CodexFastSupported || added[0].CodexFastMode {
 		t.Fatalf("new model must advertise Fast without enabling or duplicating it: %+v", added)
 	}
@@ -452,19 +452,27 @@ func TestChatGPTModelsAddCodexFast(t *testing.T) {
 	existing.Models[0].CodexFastMode = true
 	existing.Models[0].SystemPrompt = "keep me"
 	existing.Models[0].Pricing = &config.ModelPricingConfig{InputPerM: 3}
-	updated := chatGPTModelConfigs(infos, existing, true)
+	updated := chatGPTModelConfigs(infos, existing, true, "")
 	if len(updated) != 1 || updated[0].SystemPrompt != "keep me" || updated[0].Pricing == nil || updated[0].Pricing.InputPerM != 3 {
 		t.Fatalf("refresh lost model settings: %+v", updated)
 	}
 	if len(updated) != 1 || !updated[0].CodexFastSupported || !updated[0].CodexFastMode {
 		t.Fatalf("refresh lost Fast opt-in: %+v", updated)
 	}
+	changed := chatGPTModelConfigs(infos, existing, true, "another-pin")
+	if !changed[0].CodexFastSupported || changed[0].CodexFastMode {
+		t.Fatal("another account inherited the Fast opt-in")
+	}
+	retained := chatGPTModelConfigs([]auth.ChatGPTModelInfo{{ID: "other"}}, existing, true, "another-pin")
+	if retained[1].CodexFastSupported || retained[1].CodexFastMode {
+		t.Fatal("unlisted model retained old account's Fast capability")
+	}
 	infos[0].CodexFastSupported = false
-	updated = chatGPTModelConfigs(infos, existing, true)
+	updated = chatGPTModelConfigs(infos, existing, true, "")
 	if len(updated) != 1 || updated[0].CodexFastSupported || updated[0].CodexFastMode {
 		t.Fatalf("refresh retained unsupported Fast mode: %+v", updated)
 	}
-	updated = chatGPTModelConfigs([]auth.ChatGPTModelInfo{{ID: "gpt-siwc"}}, existing, false)
+	updated = chatGPTModelConfigs([]auth.ChatGPTModelInfo{{ID: "gpt-siwc"}}, existing, false, "")
 	if len(updated) != 2 || updated[1].ID != "gpt-test" || updated[1].CodexFastSupported || updated[1].CodexFastMode {
 		t.Fatalf("switch to SIWC retained stale Codex tiers: %+v", updated)
 	}

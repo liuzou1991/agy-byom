@@ -160,3 +160,42 @@ func TestProbeAgyPickerNoAgy(t *testing.T) {
 		t.Fatalf("missing agy must be skipped, not failed: %+v", r)
 	}
 }
+
+func TestEvaluatePickerFastVariants(t *testing.T) {
+	cfg := config.Config{Providers: []config.ProviderConfig{{ID: "sub", Enabled: true, AuthType: "chatgpt-oauth", Models: []config.ModelConfig{
+		{ID: "gpt", Alias: "sample", Enabled: true, CodexFastSupported: true, CodexFastMode: true},
+	}}}}
+	for _, tc := range []struct {
+		ids     []string
+		missing string
+	}{
+		{[]string{"sample-high"}, "sample-fast"},
+		{[]string{"sample-fast-high", "sample-fast-low"}, "sample"},
+		{[]string{"sample", "sample-fast"}, ""},
+		{[]string{"sub/sample-medium", "sample-fast-xhigh"}, ""},
+		{[]string{"sample-fast-v2", "sample-plus"}, "sample,sample-fast"},
+	} {
+		var rows []agyModelRow
+		for _, id := range tc.ids {
+			rows = append(rows, agyModelRow{ID: "byom/" + id})
+		}
+		want := pickerOK
+		if tc.missing != "" {
+			want = pickerPartial
+		}
+		r := evaluatePicker(cfg, rows)
+		if r.Expected != 2 || r.Status != want || strings.Join(r.Missing, ",") != tc.missing {
+			t.Errorf("%v: got %+v, want %v missing %q", tc.ids, r, want, tc.missing)
+		}
+	}
+}
+
+func TestEvaluatePickerLiteralSuffixes(t *testing.T) {
+	cfg := config.Config{Providers: []config.ProviderConfig{{Enabled: true, Models: []config.ModelConfig{
+		{ID: "sample", Enabled: true}, {ID: "sample-high", Enabled: true}, {ID: "sample-fast", Enabled: true},
+	}}}}
+	rows := []agyModelRow{{ID: "byom/sample-high"}, {ID: "byom/sample-fast-ultra"}}
+	if r := evaluatePicker(cfg, rows); r.Status != pickerPartial || strings.Join(r.Missing, ",") != "sample" {
+		t.Fatalf("literal suffixes must not cover the base model: %+v", r)
+	}
+}

@@ -66,3 +66,14 @@ func TestCodexFastRejectsAmbiguousOptIn(t *testing.T) {
 		})
 	}
 }
+
+func TestCodexFastReservedAliasCollision(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Providers = []ProviderConfig{{ID: "sub", Enabled: true, AuthType: "chatgpt-oauth", Models: []ModelConfig{
+		{ID: "gpt", Alias: "gemini-4-flash-lite", Enabled: true, CodexFastSupported: true, CodexFastMode: true},
+		{ID: "other", Alias: "codex-gemini-4-flashlite-fast", Enabled: true},
+	}}}
+	if err := ValidateConfig(&cfg); err == nil || !strings.Contains(err.Error(), "conflicts") {
+		t.Fatalf("expected collision with the alternate alias, got %v", err)
+	}
+}

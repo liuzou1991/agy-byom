@@ -287,6 +287,24 @@ func DefaultConfig() Config {
 	}
 }
 
+// DetectTierKey returns the built-in tier for a request without an explicit model match.
+func DetectTierKey(req string) string {
+	l := strings.ToLower(strings.TrimSpace(req))
+	switch {
+	case l == "flash_lite" || l == "flash-lite" || l == "byom-lite" ||
+		strings.HasPrefix(l, "gemini-") && (strings.Contains(l, "flash-lite") || strings.Contains(l, "flash_lite")):
+		return "flash_lite"
+	case l == "flash" || l == "byom-fast" || l == "fast" ||
+		strings.HasPrefix(l, "gemini-") && strings.Contains(l, "flash"):
+		return "flash"
+	case l == "pro" || l == "byom-pro" || l == "deep" || l == "max" ||
+		(strings.HasPrefix(l, "gemini-") && (strings.Contains(l, "-pro") || strings.Contains(l, "neon") || strings.Contains(l, "carbon") || strings.Contains(l, "argon"))):
+		return "pro"
+	default:
+		return ""
+	}
+}
+
 // AutoConfigureSmartRouting picks sensible tier, background, multimodal, and
 // fallback routes based on the available enabled models.
 func AutoConfigureSmartRouting(cfg *Config) {

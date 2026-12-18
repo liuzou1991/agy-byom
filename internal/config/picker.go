@@ -56,7 +56,14 @@ func (m ModelConfig) fastAlias() string {
 	if alias == "" {
 		alias = m.ID
 	}
-	return SanitizeModelAlias(alias) + "-fast"
+	alias = SanitizeModelAlias(alias) + "-fast"
+	// Only generated aliases must yield to built-in routes such as byom-fast.
+	// The background guard also recognizes flash-lite anywhere in a name.
+	if DetectTierKey(alias) != "" || strings.Contains(alias, "flash-lite") || strings.Contains(alias, "flash_lite") {
+		alias = strings.ReplaceAll(strings.ReplaceAll(alias, "flash-lite", "flashlite"), "flash_lite", "flashlite")
+		return "codex-" + alias
+	}
+	return alias
 }
 
 func (m ModelConfig) pickerLabel() string {
