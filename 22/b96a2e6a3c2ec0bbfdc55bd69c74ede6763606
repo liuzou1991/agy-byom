@@ -1,0 +1,22 @@
+internal/auth/siwc.go
+  s_a0e325f6e855d6::t_46effb2bc30615 996-998,1030,1068-1075
+  s_a0e325f6e855d6::t_eefdebb96de283 1076-1077
+internal/auth/codex_refresh_subject_test.go
+  s_a0e325f6e855d6::t_46effb2bc30615 1-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "22b96a2e6a3c2ec0bbfdc55bd69c74ede6763606",
+  "prompts": {},
+  "sessions": {
+    "s_a0e325f6e855d6": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "5489cae5-3295-49d3-9870-9f12e7c13ad7",
+        "model": "byom/gpt-6.3-astra-fast-high"
+      },
+      "human_author": "liuzou1991 <14039390+liuzou1991@users.noreply.github.com>"
+    }
+  }
+}
