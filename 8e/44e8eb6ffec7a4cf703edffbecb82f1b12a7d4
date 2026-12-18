@@ -1,0 +1,116 @@
+internal/config/picker_test.go
+  s_c99af74672ec6b::t_d63ee7fabea6ac 1-68
+internal/protocol/responses.go
+  s_c99af74672ec6b::t_4cd7b52f587c17 18
+  s_c99af74672ec6b::t_86f81ec6824492 75,1032-1036
+internal/router/router.go
+  s_c99af74672ec6b::t_4cd7b52f587c17 19,311-315,458-461
+  s_c99af74672ec6b::t_69c782d8c58ff5 462
+internal/server/cloudcode.go
+  s_ca5e114c0eaf08::t_0f514fc4639cc5 464-469,471,473-481
+  s_c99af74672ec6b::t_a0c6376d42f5c6 462-463,495-501,859-861,1032,1059
+internal/config/types.go
+  s_c99af74672ec6b::t_7f5abb4f2a930b 130-133
+internal/auth/codex_test.go
+  s_1e99f2b273ab53::t_c0efa12d03b529 475-495
+cmd/agy-byom/commands.go
+  s_1e99f2b273ab53::t_b641bb41de7838 861-864,866-889,891-897,899,1227
+  s_1e99f2b273ab53::t_907be9c7dcb22c 865,890,898,900-901,922
+  s_c99af74672ec6b::t_7f5abb4f2a930b 923-927
+internal/auth/codex.go
+  s_1e99f2b273ab53::t_907be9c7dcb22c 13,220,264-280,517-522
+  s_1e99f2b273ab53::t_a64d76d65943f0 84-91,180-181,216-219
+plugin/sidecars/byom_studio/src/ui.tmpl.html
+  s_c99af74672ec6b::t_7f5abb4f2a930b 5603-5604,5633-5636
+  s_ca5e114c0eaf08::t_dd21cc131f8983 2858,3019
+  s_ca5e114c0eaf08::t_23cc17918cd969 663,1946,2814-2817,2826,2845,2853-2857,2859,2873-2875,2879,2909-2913,2928,2947-2949,2987,2991,2994-2997,3003,3017-3018,3020-3022,3035-3039,3041-3042,3044-3048,3067,3078,3081,4230,5248-5253,5256-5262
+  s_c99af74672ec6b::t_35d997ab2df513 2171,2278,2341,4634,4636,4639,5019,5184,5254-5255,5630,5653-5658
+  s_ca5e114c0eaf08::t_0f514fc4639cc5 2823,2957,3040,3043,3079,3083,5631-5632,5637
+README.vi.md
+  s_c99af74672ec6b::t_d63ee7fabea6ac 273-274
+internal/config/picker.go
+  s_c99af74672ec6b::t_7f5abb4f2a930b 23-27
+  s_c99af74672ec6b::t_5d71836f12765d 1-22,28-102
+cmd/agy-byom/cli_ux_test.go
+  s_1e99f2b273ab53::t_c0efa12d03b529 22,442-446,448-452,459-461,464-465
+  s_c99af74672ec6b::t_7f5abb4f2a930b 453-454,456-458
+  s_1e99f2b273ab53::t_b641bb41de7838 447,455,462-463,466-470
+  s_1e99f2b273ab53::t_c37e32d321a055 471-472
+internal/telemetry/store.go
+  s_c99af74672ec6b::t_86f81ec6824492 21-22
+internal/server/api.go
+  s_1e99f2b273ab53::t_907be9c7dcb22c 711
+  s_c99af74672ec6b::t_0b453943b860c3 712
+internal/antigravity/settings.go
+  s_ca5e114c0eaf08::t_0f514fc4639cc5 214-215,217-218,220-223
+  s_c99af74672ec6b::t_a0c6376d42f5c6 206,212-213
+internal/protocol/anthropic.go
+  s_c99af74672ec6b::t_86f81ec6824492 130-131
+internal/plugin/dist/sidecars/byom_studio/ui.html
+  s_c99af74672ec6b::t_d63ee7fabea6ac 664,2046-2048,2677-2679,3308-3310,3841,4066,4173,4236,4709-4712,4718,4721,4740,4748-4752,4754,4768-4770,4774,4804-4808,4823,4842-4844,4852,4882,4886,4889-4892,4898,4912-4913,4915-4917,4930-4943,4962,4973-4974,4976,4978,6125,6529,6531,6534,6914,7079,7143-7157,7525-7527,7532,7548-7553
+  s_c99af74672ec6b::t_7f5abb4f2a930b 2049-2050,2680-2681,3311-3312,4753,4914,7498-7499,7528-7531
+plugin/sidecars/byom_studio/ui.html
+  s_c99af74672ec6b::t_d63ee7fabea6ac 664,2046-2048,2677-2679,3308-3310,3841,4066,4173,4236,4709-4712,4718,4721,4740,4748-4752,4754,4768-4770,4774,4804-4808,4823,4842-4844,4852,4882,4886,4889-4892,4898,4912-4913,4915-4917,4930-4943,4962,4973-4974,4976,4978,6125,6529,6531,6534,6914,7079,7143-7157,7525-7527,7532,7548-7553
+  s_c99af74672ec6b::t_7f5abb4f2a930b 2049-2050,2680-2681,3311-3312,4753,4914,7498-7499,7528-7531
+internal/server/api_fixes_test.go
+  s_1e99f2b273ab53::t_c0efa12d03b529 194-200,203-215,217-230
+  s_1e99f2b273ab53::t_a64d76d65943f0 201-202,216
+README.md
+  s_c99af74672ec6b::t_d63ee7fabea6ac 273-274
+internal/server/studio_codex_fast_test.go
+  s_ca5e114c0eaf08::t_dd21cc131f8983 1-29,33-37,43-44,46-90,93-112
+  s_c99af74672ec6b::t_7f5abb4f2a930b 30-32,38-42,45,91-92
+internal/server/proxy.go
+  s_c99af74672ec6b::t_35d997ab2df513 298-299
+  s_ca5e114c0eaf08::t_0f514fc4639cc5 665-666,668-675
+  s_c99af74672ec6b::t_a0c6376d42f5c6 663-664,1088-1092,1146-1148
+  s_c99af74672ec6b::t_86f81ec6824492 226-227,985-987
+README.zh-CN.md
+  s_c99af74672ec6b::t_d63ee7fabea6ac 273-274
+plugin/sidecars/byom_studio/src/en.json
+  s_ca5e114c0eaf08::t_dd21cc131f8983 134-135
+  s_ca5e114c0eaf08::t_23cc17918cd969 131-133
+plugin/sidecars/byom_studio/src/zh.json
+  s_ca5e114c0eaf08::t_dd21cc131f8983 134-135
+  s_ca5e114c0eaf08::t_23cc17918cd969 131-133
+internal/config/validate.go
+  s_c99af74672ec6b::t_4cd7b52f587c17 130-132,175-177
+plugin/sidecars/byom_studio/src/vi.json
+  s_ca5e114c0eaf08::t_dd21cc131f8983 134-135
+  s_ca5e114c0eaf08::t_23cc17918cd969 131-133
+internal/server/codex_fast_test.go
+  s_c99af74672ec6b::t_35d997ab2df513 1-150,174-194
+  s_c99af74672ec6b::t_7f5abb4f2a930b 151-173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8e44e8eb6ffec7a4cf703edffbecb82f1b12a7d4",
+  "prompts": {},
+  "sessions": {
+    "s_1e99f2b273ab53": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "178ac7d7-0219-4edd-883c-5edffb708849",
+        "model": "byom/gpt-6.3-astra-high"
+      },
+      "human_author": "zhou.liu <zhou.liu@ly.com>"
+    },
+    "s_c99af74672ec6b": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "01bc6799-abd9-42e2-bcf6-6b20ccc740b7",
+        "model": "byom/gpt-6.3-astra-high"
+      },
+      "human_author": "zhou.liu <zhou.liu@ly.com>"
+    },
+    "s_ca5e114c0eaf08": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "ba908160-238a-4e0c-809a-9948769055fb",
+        "model": "byom/gpt-6.3-astra-high"
+      },
+      "human_author": "zhou.liu <zhou.liu@ly.com>"
+    }
+  }
+}
