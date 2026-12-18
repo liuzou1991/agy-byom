@@ -18,6 +18,9 @@ type RequestEvent struct {
 	ID                string    `json:"id"`
 	Timestamp         time.Time `json:"timestamp"`
 	RequestedModel    string    `json:"requestedModel"`
+	RequestedTier     string    `json:"requestedTier,omitempty"`
+	ServiceTier       string    `json:"serviceTier,omitempty"` // Upstream echo, not the scheduler's decision.
+	TierConfirmation  string    `json:"tierConfirmation,omitempty"`
 	ProviderID        string    `json:"providerId"`
 	AccountID         string    `json:"accountId,omitempty"`
 	ModelID           string    `json:"modelId"`

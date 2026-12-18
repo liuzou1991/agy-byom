@@ -127,6 +127,8 @@ type AnthropicAPIError struct {
 
 // UsageSnapshot captures normalized token accounting for telemetry & Gemini usageMetadata.
 type UsageSnapshot struct {
+	RequestedTier      string // Set on outbound Codex Fast requests.
+	ServiceTier        string // Only if reported by the upstream response.
 	InputTokens        int
 	OutputTokens       int
 	CacheCreationToken int

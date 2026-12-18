@@ -127,6 +127,9 @@ func validateConfig(cfg *Config, strictSubagentEfforts bool) error {
 			if m.ID == "" {
 				return fmt.Errorf("provider %q model[%d]: id is required", p.ID, j)
 			}
+			if m.CodexFastMode && (p.AuthType != "chatgpt-oauth" || !m.CodexFastSupported) {
+				return fmt.Errorf("provider %q model %q: Fast requires a supported ChatGPT Codex model", p.ID, m.ID)
+			}
 			m.Alias = strings.TrimSpace(m.Alias)
 			if m.Alias == "" {
 				// Derived aliases must stay a single path segment: an ID like
@@ -169,6 +172,9 @@ func validateConfig(cfg *Config, strictSubagentEfforts bool) error {
 		}
 	}
 
+	if err := validateFastVariants(*cfg); err != nil {
+		return err
+	}
 	cfg.Routing.CompactionEffort = strings.ToLower(strings.TrimSpace(cfg.Routing.CompactionEffort))
 	if !isCompactionEffortSupported(cfg.Routing.CompactionEffort) {
 		return fmt.Errorf("routing.compactionEffort has unsupported value %q", cfg.Routing.CompactionEffort)

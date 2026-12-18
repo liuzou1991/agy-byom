@@ -660,6 +660,7 @@
     font-weight: 600;
     color: var(--by-fg);
   }
+  .catalog-fast-note { padding: 6px 16px; }
   .catalog-group-meta {
     font-size: var(--text-2xs);
     font-weight: 400;
@@ -1942,8 +1943,7 @@ const state = {
   offlineError: '',
   dirty: false,
   savingConfig: false,
-  savingModelKey: '',
-  savingModelEnabled: null,
+  savingModel: null,
   restartHintVisible: false,
   restartHintText: '',
   openSettings: {},      // provider ID -> provider drawer open
@@ -2168,7 +2168,7 @@ function confirmAction(msg, okLabel = t('common.delete'), title = t('confirm.tit
     return Promise.resolve(confirmed);
   }
   const shell = $('.studio');
-  const prevFocus = typeof document !== 'undefined' ? document.activeElement : null;
+  const prevFocus = typeof document !== 'undefined' ? /** @type {HTMLElement | null} */ (document.activeElement) : null;
   if (titleEl) titleEl.textContent = title;
   msgEl.textContent = msg;
   okBtn.textContent = okLabel;
@@ -2275,6 +2275,7 @@ async function api(path, method = 'GET', body) {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.offline) {
+    /** @type {Error & {status?: number, data?: unknown, offline?: boolean}} */
     const err = new Error(data.error || ('HTTP ' + res.status));
     err.status = res.status;
     err.data = data;
@@ -2337,6 +2338,7 @@ function updateInfo() {
 }
 
 function updateCommand() {
+  /** @type {{userAgentData?: {platform?: string}, platform?: string, userAgent?: string}} */
   const nav = window.navigator || {};
   const probe = String((nav.userAgentData && nav.userAgentData.platform) || nav.platform || nav.userAgent || '');
   return /win/i.test(probe) ? UPDATE_CMD_WIN : UPDATE_CMD_UNIX;
@@ -2809,15 +2811,19 @@ function providerKindLabel(p) {
   return host ? t('provider.kind_apikey_host', { host }) : t('provider.kind_apikey');
 }
 
+function supportsCodexFast(p, m) {
+  return p.auth === 'chatgpt-oauth' && m.codexFastSupported === true;
+}
+
 function renderModelCatalog() {
   if (typeof document === 'undefined') return;
   const host = $('#models-catalog');
   if (!host) return;
   const countEl = $('#catalog-count');
-  const active = document.activeElement;
+  const active = /** @type {HTMLElement | null} */ (document.activeElement);
   const focusTarget = active && host.contains?.(active) ? {
     id: active.id || '',
-    cls: ['cat-en', 'cat-test', 'cat-configure'].find((name) => active.classList?.contains(name)) || '',
+    cls: ['cat-en', 'cat-fast', 'cat-test', 'cat-configure'].find((name) => active.classList?.contains(name)) || '',
     p: active.dataset?.p || '',
     m: active.dataset?.m || '',
   } : null;
@@ -2836,7 +2842,7 @@ function renderModelCatalog() {
 
   let total = 0;
   let configuredTotal = 0;
-  const groups = providers.map((p) => {
+  const groups = providers.map((p, pi) => {
     configuredTotal += (p.models || []).length;
     const kind = providerKindLabel(p);
     const models = (p.models || []).filter((m) =>
@@ -2844,6 +2850,13 @@ function renderModelCatalog() {
     );
     if (!models.length) return '';
     total += models.length;
+    const fastNoteId = 'catalog-fast-note-' + pi;
+    let fastNote = '';
+    if (models.some((m) => supportsCodexFast(p, m))) {
+      fastNote = t('catalog.fast_note');
+    } else if (p.auth === 'chatgpt-oauth' && p.models.every((m) => m.codexFastSupported == null)) {
+      fastNote = t('catalog.fast_refresh');
+    }
     const rows = models.map((m) => {
       const key = p.id + '::' + m.id;
       const test = state.modelTest[key];
@@ -2857,12 +2870,13 @@ function renderModelCatalog() {
       );
       const currentlySynced = syncKeys.includes(label);
       const willRemoveFromSync = currentlySynced && labelOwners.length === 0;
-      const isSavingThis = state.savingConfig && state.savingModelKey === key;
-      const checkedEnabled = isSavingThis ? state.savingModelEnabled : m.enabled;
+      const saving = state.savingModel?.key === key ? state.savingModel : null;
+      const checkedEnabled = saving?.field === 'enabled' ? saving.checked : m.enabled;
+      const checkedFast = saving?.field === 'codexFastMode' ? saving.checked : m.codexFastMode === true;
 
       /* Show only exceptions (omit routine synced-state badges) */
       let statusBadge = '';
-      if (isSavingThis) {
+      if (saving) {
         statusBadge = '<span class="badge b-gray">' + esc(t('catalog.saving')) + '</span>';
       } else if (!p.enabled) {
         statusBadge = '<span class="badge b-gray">' + esc(t('catalog.provider_off')) + '</span>' +
@@ -2892,6 +2906,11 @@ function renderModelCatalog() {
         '</label>' +
         '<span class="cat-name">' + esc(displayName) + '</span>' +
         (showIdCode ? '<code>' + esc(m.id) + '</code>' : '') +
+        (supportsCodexFast(p, m) ?
+          '<label class="switch">' +
+            '<input type="checkbox" class="cat-fast" aria-label="' + esc(t('catalog.fast_aria', { model: displayName, provider: p.name || p.id })) + '" aria-describedby="' + fastNoteId + '" data-p="' + esc(p.id) + '" data-m="' + esc(m.id) + '" ' + (checkedFast ? 'checked' : '') + (state.savingConfig ? ' disabled' : '') + ' />' +
+            '<span class="switch-track" aria-hidden="true"></span>' + esc(t('catalog.fast')) +
+          '</label>' : '') +
         statusBadge + testBadge +
         '<span class="spacer"></span>' +
         '<button type="button" class="ghost-btn sm cat-test" aria-label="' + esc(t('catalog.test_aria', { model: displayName, provider: p.name || p.id })) + '" data-p="' + esc(p.id) + '" data-m="' + esc(m.id) + '">' + esc(t('common.test')) + '</button>' +
@@ -2906,6 +2925,7 @@ function renderModelCatalog() {
           (!p.enabled ? '<span class="badge b-gray">' + esc(t('catalog.disabled')) + '</span>' : '') +
         '</div>' +
       '</div>' +
+      (fastNote ? '<div class="mut catalog-fast-note" id="' + fastNoteId + '">' + esc(fastNote) + '</div>' : '') +
       rows +
     '</div>';
   }).join('');
@@ -2924,6 +2944,9 @@ function renderModelCatalog() {
   host.querySelectorAll?.('.cat-en').forEach((el) => {
     el.onchange = () => toggleCatalogModel(el.dataset.p, el.dataset.m, el);
   });
+  host.querySelectorAll?.('.cat-fast').forEach((el) => {
+    el.onchange = () => toggleCatalogModel(el.dataset.p, el.dataset.m, el, true);
+  });
   host.querySelectorAll?.('.cat-configure').forEach((b) => {
     b.onclick = () => {
       const pid = b.dataset.p;
@@ -2931,7 +2954,7 @@ function renderModelCatalog() {
       setTab('connect');
       renderProviders();
       requestAnimationFrame(() => {
-        const card = Array.from(document.querySelectorAll('.prov-card')).find((x) => x.dataset.pid === pid);
+        const card = $$('.prov-card').find((x) => x.dataset.pid === pid);
         if (card) {
           card.scrollIntoView({ behavior: 'smooth', block: 'start' });
           card.classList.remove('target-flash');
@@ -2961,22 +2984,23 @@ function renderModelCatalog() {
   }
 }
 
-async function toggleCatalogModel(pid, mid, checkboxEl) {
+async function toggleCatalogModel(pid, mid, checkboxEl, fast = false) {
   if (!state.config || state.savingConfig) return;
   const p = (state.config.providers || []).find((x) => x.id === pid);
   const m = p && (p.models || []).find((x) => x.id === mid);
-  if (!m) return;
+  if (!m || (fast && !supportsCodexFast(p, m))) return;
 
   const key = pid + '::' + mid;
-  const displayName = m.name || m.id;
-  const prevLocalEnabled = !!m.enabled;
+  const field = fast ? 'codexFastMode' : 'enabled';
+  const controlClass = fast ? 'cat-fast' : 'cat-en';
+  const displayName = (m.name || m.id) + (fast ? ' · ' + t('catalog.fast') : '');
+  const prevLocalEnabled = !!m[field];
   const nextEnabled = !!checkboxEl.checked;
   const draftSeqAtStart = state.draftSeq;
   const op = ++state.saveOpSeq;
 
   state.savingConfig = true;
-  state.savingModelKey = key;
-  state.savingModelEnabled = nextEnabled;
+  state.savingModel = { key, field, checked: nextEnabled };
   checkboxEl.disabled = true;
   renderModelCatalog();
 
@@ -2990,7 +3014,12 @@ async function toggleCatalogModel(pid, mid, checkboxEl) {
       return;
     }
 
-    savedModel.enabled = nextEnabled;
+    if (fast && !supportsCodexFast(savedProvider, savedModel)) {
+      checkboxEl.checked = prevLocalEnabled;
+      toast(t('catalog.fast_unsaved'), 'err');
+      return;
+    }
+    savedModel[field] = nextEnabled;
     const res = await api('/api/config', 'PUT', savedCfg);
     state.configWriteSeq++;
     if (res.antigravity) state.overview = { ...(state.overview || {}), antigravity: res.antigravity };
@@ -3003,18 +3032,20 @@ async function toggleCatalogModel(pid, mid, checkboxEl) {
     } else {
       const draftProvider = (state.config.providers || []).find((x) => x.id === pid);
       const draftModel = draftProvider && (draftProvider.models || []).find((x) => x.id === mid);
-      if (draftModel && !!draftModel.enabled === prevLocalEnabled) {
-        draftModel.enabled = nextEnabled;
-        const pi = (state.config.providers || []).indexOf(draftProvider);
-        const mi = (draftProvider.models || []).indexOf(draftModel);
-        const card = Array.from(document.querySelectorAll('#providers-list .prov-card')).find(
-          (el) => el.dataset.pid === pid || (pi >= 0 && Number(el.dataset.pi) === pi)
-        );
-        const item = card && Array.from(card.querySelectorAll('.model-item')).find(
-          (el) => el.dataset.mkey === key || (mi >= 0 && Number(el.dataset.mi) === mi)
-        );
-        const mCheckbox = item?.querySelector('.m-en');
-        if (mCheckbox) mCheckbox.checked = nextEnabled;
+      if (draftModel && !!draftModel[field] === prevLocalEnabled && (!fast || supportsCodexFast(draftProvider, draftModel))) {
+        draftModel[field] = nextEnabled;
+        if (!fast) {
+          const pi = (state.config.providers || []).indexOf(draftProvider);
+          const mi = (draftProvider.models || []).indexOf(draftModel);
+          const card = $$('#providers-list .prov-card').find(
+            (el) => el.dataset.pid === pid || (pi >= 0 && Number(el.dataset.pi) === pi)
+          );
+          const item = card && [...card.querySelectorAll('.model-item')].find(
+            (el) => el.dataset.mkey === key || (mi >= 0 && Number(el.dataset.mi) === mi)
+          );
+          const mCheckbox = item?.querySelector('.m-en');
+          if (mCheckbox) mCheckbox.checked = nextEnabled;
+        }
       }
       state.dirty = true;
       rerenderRoutingFormPreservingDrafts();
@@ -3033,7 +3064,7 @@ async function toggleCatalogModel(pid, mid, checkboxEl) {
   } catch (err) {
     const currentProvider = (state.config?.providers || []).find((x) => x.id === pid);
     const currentModel = currentProvider && (currentProvider.models || []).find((x) => x.id === mid);
-    checkboxEl.checked = currentModel ? !!currentModel.enabled : prevLocalEnabled;
+    checkboxEl.checked = currentModel ? !!currentModel[field] : prevLocalEnabled;
     if (err.offline) {
       state.offline = true;
       state.offlineError = err.message || t('status.gateway_unreachable');
@@ -3044,13 +3075,12 @@ async function toggleCatalogModel(pid, mid, checkboxEl) {
   } finally {
     if (state.saveOpSeq === op) {
       state.savingConfig = false;
-      state.savingModelKey = '';
-      state.savingModelEnabled = null;
-      const active = document.activeElement;
+      state.savingModel = null;
+      const active = /** @type {HTMLElement | null} */ (document.activeElement);
       const shouldRefocusOrigin = !active || active === document.body ||
-        (active.classList?.contains?.('cat-en') && active.dataset?.p === pid && active.dataset?.m === mid);
+        (active.classList?.contains?.(controlClass) && active.dataset?.p === pid && active.dataset?.m === mid);
       renderModelCatalog();
-      const ref = Array.from(document.querySelectorAll('#models-catalog .cat-en')).find(
+      const ref = $$('#models-catalog .' + controlClass).find(
         (x) => x.dataset.p === pid && x.dataset.m === mid
       );
       if (shouldRefocusOrigin && ref && !ref.disabled) ref.focus({ preventScroll: true });
@@ -4197,6 +4227,7 @@ function bindProviderEvents() {
         p.models.push({
           id: dm.id, alias: uniqueAlias(dm.id), name: dm.name || dm.id, enabled: true,
           inputs: (dm.inputs && dm.inputs.length) ? dm.inputs : ['text'],
+          ...(supportsCodexFast(p, dm) ? { codexFastSupported: true } : {}),
           reasoning: modelReasoning,
           thinking: { mode: modelReasoning ? 'anthropic-adaptive' : 'off', efforts, defaultLevel: dm.defaultEffort || 'high' },
           contextWindow: dm.contextWindow || (isGeminiModel ? 1000000 : 128000), maxTokens: dm.maxTokens || (isGeminiModel ? 65536 : 16384), defaultMaxOut: Math.min(dm.maxTokens || (isGeminiModel ? 16384 : 8192), 16384), supportsTools: dm.supportsTools !== false,
@@ -4600,12 +4631,12 @@ function rerenderRoutingFormPreservingDrafts() {
   const snapshot = captureRoutingFormValues();
   renderRoutingForm();
   for (const [id, saved] of Object.entries(snapshot.values)) {
-    const el = document.getElementById(id);
+    const el = /** @type {HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null} */ (document.getElementById(id));
     if (!el) continue;
-    if (Object.prototype.hasOwnProperty.call(saved, 'checked')) el.checked = saved.checked;
+    if (Object.prototype.hasOwnProperty.call(saved, 'checked')) /** @type {HTMLInputElement} */ (el).checked = saved.checked;
     else if (el.tagName === 'SELECT' && /^rt-subagent-.+-effort$/.test(id)) setSubagentEffortSelect(el, saved.value);
     else {
-      if (el.tagName === 'SELECT' && saved.value && !Array.from(el.options).some((option) => option.value === saved.value)) {
+      if (el.tagName === 'SELECT' && saved.value && !Array.from(/** @type {HTMLSelectElement} */ (el).options).some((option) => option.value === saved.value)) {
         const option = document.createElement('option');
         option.value = saved.value;
         option.textContent = saved.value;
@@ -4985,7 +5016,7 @@ async function runProbe(providerOrId, modelId, btn) {
       const hadFocus = document.activeElement === btn;
       renderModelCatalog();
       if (hadFocus && payload.providerId && payload.modelId) {
-        const nextBtn = Array.from(document.querySelectorAll('#models-catalog .cat-test')).find(
+        const nextBtn = Array.from(/** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('#models-catalog .cat-test'))).find(
           (x) => x.dataset.p === payload.providerId && x.dataset.m === payload.modelId
         );
         if (nextBtn) nextBtn.focus();
@@ -5150,7 +5181,7 @@ setInterval(() => {
   if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
   const now = Date.now();
   document.querySelectorAll('[data-cooldown-until]').forEach((el) => {
-    const until = Number(el.dataset.cooldownUntil || 0);
+    const until = Number(/** @type {HTMLElement} */ (el).dataset.cooldownUntil || 0);
     if (until <= now) { el.textContent = t('account.status_ready'); el.className = 'badge b-ok'; return; }
     el.textContent = t('account.status_cooldown', { time: fmtCooldown(until - now) });
   });
@@ -5214,6 +5245,21 @@ async function fetchModelsForProvider(pi, btn) {
     const discovered = res.models || [];
     if (!discovered.length) { toast(t('provider.no_models_returned'), 'err'); return; }
     state.discovered[p.id] = { models: discovered, filter: '' };
+    // Existing picker chips cannot be added again. Refresh only Fast metadata on those models.
+    if (p.auth === 'chatgpt-oauth') {
+      const byId = new Map(discovered.map((dm) => [dm.id, dm]));
+      let changed = false;
+      for (const model of p.models || []) {
+        const dm = byId.get(model.id);
+        if (!dm && res.authMode !== 'siwc') continue;
+        const supported = res.authMode !== 'siwc' && supportsCodexFast(p, dm);
+        if (supported === !!model.codexFastSupported && (supported || !model.codexFastMode)) continue;
+        model.codexFastSupported = supported;
+        if (!supported) model.codexFastMode = false;
+        changed = true;
+      }
+      if (changed) markDirty(true);
+    }
     renderProviders();
     toast(t('provider.discovered_count', { count: discovered.length }));
   } catch (err) {
@@ -5554,7 +5600,8 @@ function init() {
     btn.disabled = true;
     btn.textContent = t('common.fetching');
     try {
-      const res = await api('/api/chatgpt/models', 'POST', {});
+      const pinned = state.config.providers.find((p) => p.id === 'chatgpt-sub')?.accountId;
+      const res = await api('/api/chatgpt/models', 'POST', pinned ? { accountId: pinned } : {});
       if (!res.ok) throw new Error(res.error || 'Failed to fetch models');
       const list = res.models || [];
       if (!list.length) { toast(t('account.no_sub_models'), 'err'); return; }
@@ -5580,6 +5627,14 @@ function init() {
           thinking: { mode: 'anthropic-adaptive', efforts, defaultLevel: m.defaultEffort || 'medium' },
           contextWindow: m.contextWindow || defaultCtx, maxTokens: 128000, defaultMaxOut: 16384, supportsTools: true,
         };
+        if (isCodex && m.codexFastSupported === true) {
+          merged.codexFastSupported = true;
+          if (prev?.codexFastMode === true) merged.codexFastMode = true;
+        }
+        // Refresh capabilities without resetting user settings on the original model.
+        for (const key of ['hidden', 'priority', 'systemPrompt', 'pricing', 'preserveReasoning', 'compactionEffort']) {
+          if (prev?.[key] !== undefined) merged[key] = prev[key];
+        }
         if (Array.isArray(prev?.roles)) merged.roles = [...prev.roles];
         if (Array.isArray(prev?.tags)) merged.tags = [...prev.tags];
         if (prev?.thinking?.defaultLevel && (!efforts.length || efforts.includes(prev.thinking.defaultLevel))) {
@@ -5595,7 +5650,12 @@ function init() {
       if (idx >= 0) {
         prov.accountId = existing.accountId || '';
         const have = new Set(models.map((m) => m.id));
-        for (const m of existing.models || []) if (!have.has(m.id)) models.push(m);
+        for (const m of existing.models || []) {
+          if (have.has(m.id)) continue;
+          // SIWC cannot use Fast, even on a retained model absent from its catalog.
+          models.push(!isCodex && (m.codexFastSupported || m.codexFastMode)
+            ? { ...m, codexFastSupported: false, codexFastMode: false } : m);
+        }
         state.config.providers[idx] = prov;
       } else {
         state.config.providers.push(prov);

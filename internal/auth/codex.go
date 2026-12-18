@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -80,13 +81,14 @@ func (m *SIWCManager) RefreshTokenForAccount(ctx context.Context, accountID, sta
 // ChatGPTModelInfo is the normalized, secret-free model metadata surfaced to
 // CLI/API/UI for both Codex backend and SIWC /models responses.
 type ChatGPTModelInfo struct {
-	ID               string   `json:"id"`
-	Name             string   `json:"name"`
-	ContextWindow    int      `json:"contextWindow,omitempty"`
-	Reasoning        bool     `json:"reasoning"`
-	ReasoningEfforts []string `json:"reasoningEfforts,omitempty"`
-	DefaultEffort    string   `json:"defaultEffort,omitempty"`
-	Inputs           []string `json:"inputs,omitempty"`
+	ID                 string   `json:"id"`
+	Name               string   `json:"name"`
+	ContextWindow      int      `json:"contextWindow,omitempty"`
+	Reasoning          bool     `json:"reasoning"`
+	ReasoningEfforts   []string `json:"reasoningEfforts,omitempty"`
+	DefaultEffort      string   `json:"defaultEffort,omitempty"`
+	Inputs             []string `json:"inputs,omitempty"`
+	CodexFastSupported bool     `json:"codexFastSupported,omitempty"`
 }
 
 // ApplyCodexHeaders stamps the headers the ChatGPT Codex backend expects from
@@ -175,6 +177,8 @@ func ParseChatGPTModels(raw []byte) ([]ChatGPTModelInfo, error) {
 			SupportedReasoningEfforts json.RawMessage `json:"supported_reasoning_efforts"`
 			SupportedReasoningLevels  json.RawMessage `json:"supported_reasoning_levels"`
 			InputModalities           []string        `json:"input_modalities"`
+			ServiceTiers              json.RawMessage `json:"service_tiers"`
+			AdditionalSpeedTiers      json.RawMessage `json:"additional_speed_tiers"`
 		} `json:"models"`
 		Data []struct {
 			ID          string `json:"id"`
@@ -209,10 +213,11 @@ func ParseChatGPTModels(raw []byte) ([]ChatGPTModelInfo, error) {
 			name = id
 		}
 		info := ChatGPTModelInfo{
-			ID:            id,
-			Name:          name,
-			ContextWindow: m.ContextWindow,
-			DefaultEffort: strings.ToLower(strings.TrimSpace(m.DefaultReasoningLevel)),
+			ID:                 id,
+			Name:               name,
+			ContextWindow:      m.ContextWindow,
+			DefaultEffort:      strings.ToLower(strings.TrimSpace(m.DefaultReasoningLevel)),
+			CodexFastSupported: supportsCodexFast(m.ServiceTiers, m.AdditionalSpeedTiers),
 		}
 		info.ReasoningEfforts = parseReasoningEfforts(m.SupportedReasoningEfforts)
 		if len(info.ReasoningEfforts) == 0 {
@@ -254,6 +259,23 @@ func ParseChatGPTModels(raw []byte) ([]ChatGPTModelInfo, error) {
 		out = append(out, ChatGPTModelInfo{ID: id, Name: name, Reasoning: true, Inputs: []string{"text", "image"}})
 	}
 	return out, nil
+}
+
+// Tier names are display labels, not wire IDs. Ignore unrecognized tier
+// metadata without losing the rest of the catalog, including older listings.
+func supportsCodexFast(serviceTiers, legacy json.RawMessage) bool {
+	var tiers []struct {
+		ID string `json:"id"`
+	}
+	if len(serviceTiers) > 0 && json.Unmarshal(serviceTiers, &tiers) == nil {
+		for _, tier := range tiers {
+			if tier.ID == "priority" {
+				return true
+			}
+		}
+	}
+	var speeds []string
+	return len(legacy) > 0 && json.Unmarshal(legacy, &speeds) == nil && slices.Contains(speeds, "fast")
 }
 
 // parseReasoningEfforts accepts ["low","medium"] or [{"effort":"low"},…].
@@ -491,6 +513,12 @@ func (m *SIWCManager) FetchModels(ctx context.Context, accountID string) ([]Chat
 	models, err := ParseChatGPTModels(body)
 	if err != nil {
 		return nil, ti.Account, err
+	}
+	// SIWC can return a Codex-shaped catalog, but does not use Codex tiers.
+	if ti.AuthMode != AuthModeCodex {
+		for i := range models {
+			models[i].CodexFastSupported = false
+		}
 	}
 	return models, ti.Account, nil
 }

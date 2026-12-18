@@ -127,6 +127,10 @@ type ModelConfig struct {
 	CompactionEffort  string              `json:"compactionEffort,omitempty"`
 	SystemPrompt      string              `json:"systemPrompt,omitempty"`
 	Pricing           *ModelPricingConfig `json:"pricing,omitempty"`
+
+	CodexFastSupported bool `json:"codexFastSupported,omitempty"` // Advertised by the Codex model catalog.
+	CodexFastMode      bool `json:"codexFastMode,omitempty"`      // Expose a separate Fast entry without changing the original.
+	fastVariant        bool // Derived by CodexFastVariants; never read from config.
 }
 
 // AllowsRole reports whether the model is permitted in the given Orchestrator

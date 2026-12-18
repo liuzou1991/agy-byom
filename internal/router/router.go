@@ -16,6 +16,7 @@ type ResolvedTarget struct {
 	EffortOverride string
 	SubagentMode   string
 	SkipCache      bool
+	CodexFast      bool // Opt-in for a foreground direct request, never copied to fallback candidates.
 }
 
 type Plan struct {
@@ -307,6 +308,11 @@ func ResolveWithIndex(cfg config.Config, index *ModelIndex, requestedModel strin
 			}
 		}
 	}
+	// Resolve this after breaker promotion: a demoted primary is a fallback,
+	// not an explicit request to spend additional quota. The utility check
+	// applies even when the user has disabled background rerouting.
+	primary.CodexFast = primary.Model.IsCodexFastVariant() && primary.Reason == "direct" &&
+		sig.SubagentMode == "" && !sig.IsCompaction && !isBackgroundUtilityRequest(reqClean, sig)
 	primary.SkipCache = sig.IsCompaction || background
 	for i := range fallbacks {
 		fallbacks[i].SkipCache = primary.SkipCache
@@ -448,6 +454,11 @@ func buildCatalog(cfg config.Config) map[string]ResolvedTarget {
 			}
 			put(trimmed, ResolvedTarget{Provider: p, Model: m, Ref: p.ID + "/" + m.ID})
 		}
+	}
+	// Fast is a picker-only alias. Never replace the ordinary ID or the
+	// provider-qualified reference used for default and fallback routes.
+	for p, m := range cfg.CodexFastVariants() {
+		put(m.Alias, ResolvedTarget{Provider: p, Model: m, Ref: p.ID + "/" + m.ID})
 	}
 	return out
 }

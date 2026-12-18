@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"agy-byom/internal/auth"
 	"agy-byom/internal/config"
 	"agy-byom/internal/telemetry"
 	"agy-byom/internal/version"
@@ -435,6 +436,37 @@ func TestMergeChatGPTModelsPreservesUserCuration(t *testing.T) {
 	// No existing provider: fetched models pass through unchanged.
 	if got := mergeChatGPTModels(fetched, nil); len(got) != 2 || got[0].Alias != "gpt-a" {
 		t.Fatalf("nil existing changed the fetched list: %+v", got)
+	}
+}
+
+func TestChatGPTModelsAddCodexFast(t *testing.T) {
+	infos, err := auth.ParseChatGPTModels([]byte(`{"models":[{"slug":"gpt-test","service_tiers":[{"id":"priority"}]}]}`))
+	if err != nil || len(infos) != 1 {
+		t.Fatalf("discovery: %+v, err: %v", infos, err)
+	}
+	added := chatGPTModelConfigs(infos, nil, true)
+	if len(added) != 1 || !added[0].CodexFastSupported || added[0].CodexFastMode {
+		t.Fatalf("new model must advertise Fast without enabling or duplicating it: %+v", added)
+	}
+	existing := &config.ProviderConfig{Models: []config.ModelConfig{added[0]}}
+	existing.Models[0].CodexFastMode = true
+	existing.Models[0].SystemPrompt = "keep me"
+	existing.Models[0].Pricing = &config.ModelPricingConfig{InputPerM: 3}
+	updated := chatGPTModelConfigs(infos, existing, true)
+	if len(updated) != 1 || updated[0].SystemPrompt != "keep me" || updated[0].Pricing == nil || updated[0].Pricing.InputPerM != 3 {
+		t.Fatalf("refresh lost model settings: %+v", updated)
+	}
+	if len(updated) != 1 || !updated[0].CodexFastSupported || !updated[0].CodexFastMode {
+		t.Fatalf("refresh lost Fast opt-in: %+v", updated)
+	}
+	infos[0].CodexFastSupported = false
+	updated = chatGPTModelConfigs(infos, existing, true)
+	if len(updated) != 1 || updated[0].CodexFastSupported || updated[0].CodexFastMode {
+		t.Fatalf("refresh retained unsupported Fast mode: %+v", updated)
+	}
+	updated = chatGPTModelConfigs([]auth.ChatGPTModelInfo{{ID: "gpt-siwc"}}, existing, false)
+	if len(updated) != 2 || updated[1].ID != "gpt-test" || updated[1].CodexFastSupported || updated[1].CodexFastMode {
+		t.Fatalf("switch to SIWC retained stale Codex tiers: %+v", updated)
 	}
 }
 

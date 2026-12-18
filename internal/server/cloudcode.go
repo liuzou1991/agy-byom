@@ -459,37 +459,26 @@ func planBYOMCatalogModels(cfg config.Config, useGrouped bool, occupiedKeys map[
 	}
 
 	var plans []catalogModelPlan
-	for _, p := range cfg.Providers {
-		if !p.Enabled {
-			continue
-		}
-		for _, m := range p.Models {
-			// Hidden models stay resolvable by the router (fallbackOrder,
-			// tierMap, subagentRoutes, explicit refs) but are never emitted
-			// into the Antigravity catalog.
-			if !m.Enabled || m.Hidden {
-				continue
+	for p, m := range cfg.PickerModels() {
+		levels := pickDisplayThinkingLevels(m)
+		variants := m.Reasoning && len(levels) > 1
+		baseKey := "byom/" + byomModelAlias(m)
+		if !catalogKeyAvailable(baseKey, levels, variants) {
+			baseKey = "byom/" + p.ID + "/" + strings.ToLower(m.ID)
+			for !catalogKeyAvailable(baseKey, levels, variants) {
+				baseKey += "-"
 			}
-			levels := pickDisplayThinkingLevels(m)
-			variants := m.Reasoning && len(levels) > 1
-			baseKey := "byom/" + byomModelAlias(m)
-			if !catalogKeyAvailable(baseKey, levels, variants) {
-				baseKey = "byom/" + p.ID + "/" + strings.ToLower(m.ID)
-				for !catalogKeyAvailable(baseKey, levels, variants) {
-					baseKey += "-"
-				}
-				log.Printf("[cloudcode] warning: BYOM model alias %q (provider %q, model %q) collides with an earlier model or effort variant; disambiguating as %q — set a unique model alias", byomModelAlias(m), p.ID, m.ID, baseKey)
-			}
-			reserveCatalogKeys(baseKey, levels, variants)
-			plans = append(plans, catalogModelPlan{
-				provider: p,
-				model:    m,
-				baseKey:  baseKey,
-				wireID:   catalogWireID(m, p.ID, seenWireIDs),
-				levels:   levels,
-				grouped:  useGrouped && variants,
-			})
+			log.Printf("[cloudcode] warning: BYOM model alias %q (provider %q, model %q) collides with an earlier model or effort variant; disambiguating as %q — set a unique model alias", byomModelAlias(m), p.ID, m.ID, baseKey)
 		}
+		reserveCatalogKeys(baseKey, levels, variants)
+		plans = append(plans, catalogModelPlan{
+			provider: p,
+			model:    m,
+			baseKey:  baseKey,
+			wireID:   catalogWireID(m, p.ID, seenWireIDs),
+			levels:   levels,
+			grouped:  useGrouped && variants,
+		})
 	}
 	return plans
 }
@@ -503,7 +492,13 @@ func allModelsConfig(cfg config.Config) config.Config {
 		provider.Enabled = true
 		provider.Models = append([]config.ModelConfig(nil), provider.Models...)
 		for j := range provider.Models {
-			provider.Models[j].Enabled = true
+			m := &provider.Models[j]
+			m.Enabled = true
+			// Recognize previously emitted Fast rows after disabling the switch.
+			if provider.AuthType == "chatgpt-oauth" {
+				m.Hidden = false
+				m.CodexFastSupported, m.CodexFastMode = true, true
+			}
 		}
 	}
 	return cfg
@@ -861,6 +856,9 @@ func newCatalogSlotAllocatorFromUsed(used map[string]bool) func() string {
 // duplicate across enabled providers is disambiguated as "provider/model",
 // which the router resolves to that exact provider.
 func catalogWireID(m config.ModelConfig, providerID string, seen map[string]bool) string {
+	if m.IsCodexFastVariant() {
+		return m.PickerID()
+	}
 	wireID := m.ID
 	if seen[strings.ToLower(m.ID)] {
 		wireID = providerID + "/" + m.ID
@@ -1031,7 +1029,7 @@ func configuredModelCount(cfg config.Config) int {
 // the orchestrator role, used to back the injected Orchestrator mode selector.
 func firstEmittedOrchestratorPlan(plans []catalogModelPlan) (catalogModelPlan, bool) {
 	for _, p := range plans {
-		if p.model.AllowsRole("orchestrator") {
+		if !p.model.IsCodexFastVariant() && p.model.AllowsRole("orchestrator") {
 			return p, true
 		}
 	}
@@ -1058,7 +1056,7 @@ func enabledBYOMKeysForRoleWithSnapshot(cfg config.Config, role string, snap cat
 func roleKeysFromPlans(plans []catalogModelPlan, role string) []string {
 	var keys []string
 	for _, planned := range plans {
-		if planned.model.AllowsRole(role) {
+		if !planned.model.IsCodexFastVariant() && planned.model.AllowsRole(role) {
 			keys = append(keys, planned.baseKey)
 		}
 	}

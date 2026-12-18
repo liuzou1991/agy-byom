@@ -270,6 +270,10 @@ Bấm vào bất kỳ provider nào để xem số request, tỉ lệ trúng cac
 
 Theme gốc của Antigravity, công tắc bật/tắt tức thì, ô tìm kiếm, probe nhanh và gom nhóm theo provider.
 
+**Codex Fast (tùy chọn):** Làm mới danh sách model ChatGPT trong **Connect** và lưu. Trong **Models**, bật **Fast** bên cạnh model được hỗ trợ để thêm một lựa chọn riêng (ví dụ `Astra Fast`). Khởi động lại Antigravity nếu được nhắc. Cả hai lựa chọn giữ nguyên các mức suy luận. Chỉ khi chọn trực tiếp bản Fast để trò chuyện với Codex, gateway mới yêu cầu `service_tier: priority`. Fast có thể tiêu tốn nhiều hạn mức hơn. Khả năng hỗ trợ tùy thuộc tài khoản và model.
+
+Nhật ký yêu cầu gần đây ghi riêng mức đã yêu cầu (`requestedTier`) và mức máy chủ trả về (`serviceTier`). Backend Codex của ChatGPT có thể trả về `default` hoặc bỏ qua trường này dù yêu cầu đã chỉ định `priority`. Các yêu cầu Fast thành công được đánh dấu `tierConfirmation: unverified`: chỉ dựa vào phản hồi thì không thể kết luận yêu cầu đã được ưu tiên hay bị hạ mức.
+
 <p align="center">
   <img src="docs/images/byom-studio-models.png" alt="Tab Models của BYOM Studio hiển thị các model Minimax, Qwen và ChatGPT Subscription kèm công tắc bật/tắt tức thì, nút Test và Configure" width="680" />
 </p>

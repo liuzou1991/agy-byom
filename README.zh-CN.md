@@ -270,6 +270,10 @@ agy-byom detect-local --add --sync
 
 原生 Antigravity 主题、即时开关、搜索、快速探测，以及按服务商分组。
 
+**Codex Fast（可选）：** 在 **Connect** 刷新 ChatGPT 模型并保存，然后在 **Models** 中打开支持该功能的模型旁的 **Fast** 开关。按提示重启 Antigravity 后，选择器会多出一个选项（例如 `Astra Fast`），原模型和推理档位保持不变。仅直接选择 Fast 版本进行 Codex 对话时请求 `service_tier: priority`，可能消耗更多额度。实际可用性取决于账号和模型。
+
+最近请求的遥测分别记录请求档位（`requestedTier`）和上游回报（`serviceTier`）。ChatGPT 的 Codex 后端可能在请求 `priority` 时回报 `default`，也可能省略档位。成功的 Fast 请求标记为 `tierConfirmation: unverified`：仅凭回报无法确认获得了优先调度，也不能认定发生了降级。
+
 <p align="center">
   <img src="docs/images/byom-studio-models.png" alt="BYOM Studio Models 标签页，显示 Minimax、Qwen 和 ChatGPT Subscription 的模型，带即时开关、Test 和 Configure 按钮" width="680" />
 </p>

@@ -270,6 +270,10 @@ Click any provider to inspect requests, cache hit rate, latency, tokens, and liv
 
 Native Antigravity theme, instant on/off switches, search, quick probe, and provider grouping.
 
+**Codex Fast (optional):** Refresh your ChatGPT models in **Connect** and save. In **Models**, turn on **Fast** beside a supported model to add a second picker entry (for example, `Astra Fast`). Restart Antigravity if prompted. Both entries keep the same reasoning levels. Only the Fast selection requests `service_tier: priority` for direct Codex conversations; the original model is unchanged. Fast can consume more quota. Availability depends on the account and model.
+
+Recent request telemetry separates the requested tier (`requestedTier`) from the upstream echo (`serviceTier`). ChatGPT's Codex backend may return `default` or omit the tier even when the request specifies `priority`. Successful Fast requests carry `tierConfirmation: unverified`: the echo alone proves neither priority scheduling nor a downgrade.
+
 <p align="center">
   <img src="docs/images/byom-studio-models.png" alt="BYOM Studio Models tab showing Minimax, Qwen, and ChatGPT Subscription models with instant switches, Test, and Configure buttons" width="680" />
 </p>

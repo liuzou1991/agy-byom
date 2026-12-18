@@ -472,6 +472,27 @@ func TestParseChatGPTModels(t *testing.T) {
 	}
 }
 
+func TestParseChatGPTModelsCodexFast(t *testing.T) {
+	models, err := ParseChatGPTModels([]byte(`{"models":[
+		{"slug":"live","service_tiers":[{"id":"default"},{"id":"priority","name":"Fast"}]},
+		{"slug":"renamed","service_tiers":[{"id":"priority","name":"Renamed"}]},
+		{"slug":"legacy","additional_speed_tiers":["slow","fast"]},
+		{"slug":"both","service_tiers":[{"id":"priority"}],"additional_speed_tiers":["fast"]},
+		{"slug":"label-only","service_tiers":[{"id":"other","name":"Fast"}]},
+		{"slug":"malformed","service_tiers":"priority","additional_speed_tiers":true},
+		{"slug":"plain"}
+	],"data":[{"id":"gpt-other","service_tiers":[{"id":"priority"}]}]}`))
+	if err != nil || len(models) != 8 {
+		t.Fatalf("models: %+v, err: %v", models, err)
+	}
+	for _, m := range models {
+		want := m.ID == "live" || m.ID == "renamed" || m.ID == "legacy" || m.ID == "both"
+		if m.CodexFastSupported != want {
+			t.Errorf("%s: CodexFastSupported = %v, want %v", m.ID, m.CodexFastSupported, want)
+		}
+	}
+}
+
 func TestFormatTokenExchangeError(t *testing.T) {
 	err := FormatTokenExchangeError(400, []byte(`{"error":"invalid_grant","error_description":"code verifier missing"}`))
 	msg := err.Error()

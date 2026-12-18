@@ -203,34 +203,24 @@ func EndpointBase(cfg config.Config) string {
 }
 
 // BuildCustomModelsList generates the exact customModelsConfig.customModels array
-// exposing only the user's real enabled models (no redundant fast/pro aliases).
+// including explicitly enabled Codex Fast picker variants.
 func BuildCustomModelsList(cfg config.Config) []CustomModelEntry {
 	base := EndpointBase(cfg)
 	prefix := strings.TrimSpace(cfg.Antigravity.ModelPrefix)
 	out := make([]CustomModelEntry, 0)
 
-	for _, p := range cfg.Providers {
-		if !p.Enabled {
-			continue
+	for _, m := range cfg.PickerModels() {
+		label := m.Name
+		if label == "" {
+			label = m.ID
 		}
-		for _, m := range p.Models {
-			// Hidden models never reach settings.json; they exist only as
-			// routing targets behind a visible pool member.
-			if !m.Enabled || m.Hidden {
-				continue
-			}
-			label := m.Name
-			if label == "" {
-				label = m.ID
-			}
-			if prefix != "" {
-				label = prefix + label
-			}
-			out = append(out, CustomModelEntry{
-				ModelName: fmt.Sprintf("gemini-api://%s/models/%s", base, m.ID),
-				Label:     label,
-			})
+		if prefix != "" {
+			label = prefix + label
 		}
+		out = append(out, CustomModelEntry{
+			ModelName: fmt.Sprintf("gemini-api://%s/models/%s", base, m.PickerID()),
+			Label:     label,
+		})
 	}
 	return out
 }

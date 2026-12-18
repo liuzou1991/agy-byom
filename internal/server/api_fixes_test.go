@@ -191,6 +191,43 @@ func TestDiscoverModelsPreservesChatGPTMetadata(t *testing.T) {
 	}
 }
 
+func TestChatGPTFastDiscoveryByAuthMode(t *testing.T) {
+	issuer := newFakeSIWCIssuer(t)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"models":[{"slug":"gpt-test","service_tiers":[{"id":"priority","name":"Fast"}]}]}`)
+	}))
+	defer backend.Close()
+	for _, tc := range []struct {
+		mode     string
+		srv      *Server
+		wantFast bool
+	}{
+		{"codex", newCodexTestServer(t, issuer, backend.URL), true},
+		{"siwc", newSIWCTestServer(t, issuer, backend.URL), false},
+	} {
+		for _, path := range []string{"/api/v1/chatgpt/models", "/api/v1/providers/models"} {
+			t.Run(tc.mode+path, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"providerId":"chatgpt-sub"}`))
+				req.Host = "127.0.0.1:24180"
+				req.Header.Set("Content-Type", "application/json")
+				tc.srv.Handler().ServeHTTP(rec, req)
+				var out struct {
+					OK     bool             `json:"ok"`
+					Models []map[string]any `json:"models"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || !out.OK || len(out.Models) != 1 {
+					t.Fatalf("discovery: %s, err: %v", rec.Body.String(), err)
+				}
+				fast, present := out.Models[0]["codexFastSupported"]
+				if present != tc.wantFast || (present && fast != true) {
+					t.Fatalf("unexpected Fast metadata: %+v", out.Models)
+				}
+			})
+		}
+	}
+}
+
 // Probing an unsaved UI edit (baseUrl etc. present, no models in the request)
 // must still see the saved model's reasoning flag.
 func TestTestProviderDraftProbeKeepsSavedReasoning(t *testing.T) {

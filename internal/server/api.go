@@ -708,24 +708,8 @@ func (s *Server) handleDiscoverModels(w http.ResponseWriter, r *http.Request) {
 		if acc.AuthMode == auth.AuthModeCodex {
 			endpoint = strings.TrimRight(s.siwc.CodexBaseURL(), "/") + "/models"
 		}
-		out := make([]map[string]any, 0, len(models))
-		for _, m := range models {
-			entry := map[string]any{"id": m.ID, "name": m.Name, "reasoning": m.Reasoning}
-			if m.ContextWindow > 0 {
-				entry["contextWindow"] = m.ContextWindow
-			}
-			if len(m.ReasoningEfforts) > 0 {
-				entry["reasoningEfforts"] = m.ReasoningEfforts
-			}
-			if m.DefaultEffort != "" {
-				entry["defaultEffort"] = m.DefaultEffort
-			}
-			if len(m.Inputs) > 0 {
-				entry["inputs"] = m.Inputs
-			}
-			out = append(out, entry)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "endpoint": endpoint, "models": out})
+		// Share the secret-free model schema with /api/v1/chatgpt/models.
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "endpoint": endpoint, "authMode": acc.AuthMode, "models": models})
 		return
 	}
 
