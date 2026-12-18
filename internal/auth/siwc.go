@@ -993,6 +993,9 @@ func (m *SIWCManager) tokenForAccount(ctx context.Context, accountID string, for
 			return m.tokenInfo(acc), verr
 		}
 		if acc.Subject != "" && acc.Subject != sub {
+			if isCodex {
+				return m.rejectCodexRefresh(ctx, beforeRefresh)
+			}
 			return m.tokenInfo(acc), errors.New("refreshed ChatGPT token subject mismatch")
 		}
 		// Only a verified ID token may supply the missing member of an
@@ -1024,13 +1027,7 @@ func (m *SIWCManager) tokenForAccount(ctx context.Context, accountID string, for
 		// A refresh may omit routing metadata but must not switch workspaces.
 		workspace, workspaceErr := codexWorkspaceID(claims, idClaims, acc.ChatGPTAccountID)
 		if workspaceErr != nil || (acc.Subject != "" && claims.Subject != "" && claims.Subject != acc.Subject) {
-			// The old refresh token may have rotated. Do not store the new
-			// grant or keep retrying it against a different workspace.
-			blocked := beforeRefresh
-			blocked.Status, blocked.AccessToken, blocked.RefreshToken = "reauth_required", "", ""
-			blocked.UpdatedAt = m.now().UTC()
-			_, writeErr := m.writeBackRefreshed(ctx, beforeRefresh, blocked)
-			return TokenInfo{}, errors.Join(errWorkspaceMismatch, writeErr)
+			return m.rejectCodexRefresh(ctx, beforeRefresh)
 		}
 		acc.WorkspaceName = firstNonEmpty(verifiedWorkspaceName(idClaims), acc.WorkspaceName)
 		acc.ChatGPTAccountID = workspace
@@ -1066,6 +1063,16 @@ func (m *SIWCManager) tokenForAccount(ctx context.Context, accountID string, for
 		log.Printf("[siwc] WARNING: account %s: refresh token rotated but the new token was not persisted: %v; the next refresh will need a new sign-in", acc.ID, werr)
 	}
 	return m.tokenInfo(out), werr
+}
+
+// A mismatched refresh may have rotated the grant. Block retries only if
+// the stored credentials still belong to this exchange.
+func (m *SIWCManager) rejectCodexRefresh(ctx context.Context, before Account) (TokenInfo, error) {
+	blocked := before
+	blocked.Status, blocked.AccessToken, blocked.RefreshToken = "reauth_required", "", ""
+	blocked.UpdatedAt = m.now().UTC()
+	_, err := m.writeBackRefreshed(ctx, before, blocked)
+	return TokenInfo{}, errors.Join(errWorkspaceMismatch, err)
 }
 
 // readAccountLocked re-reads one account from the store under the store
