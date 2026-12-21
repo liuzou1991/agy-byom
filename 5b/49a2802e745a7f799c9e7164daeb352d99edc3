@@ -1,0 +1,28 @@
+internal/protocol/anthropic.go
+  s_7dcc8ff3a7e771::t_ad8802028a8e73 4-5,167-172,256-261,483-510
+  s_7dcc8ff3a7e771::t_71f8284e13785e 511
+internal/protocol/inline_text_test.go
+  s_7dcc8ff3a7e771::t_ad8802028a8e73 1-263
+internal/protocol/openai.go
+  s_7dcc8ff3a7e771::t_ad8802028a8e73 316-317,319-324
+internal/protocol/responses.go
+  s_7dcc8ff3a7e771::t_ad8802028a8e73 314-315,317-322
+internal/protocol/translate_req.go
+  s_7dcc8ff3a7e771::t_ad8802028a8e73 247-253,441-444
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5b49a2802e745a7f799c9e7164daeb352d99edc3",
+  "prompts": {},
+  "sessions": {
+    "s_7dcc8ff3a7e771": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "0196913e-bd52-4661-9d8d-c67906b29842",
+        "model": "gemini-4-neon-xhigh"
+      },
+      "human_author": "liuzou1991 <14039390+liuzou1991@users.noreply.github.com>"
+    }
+  }
+}
