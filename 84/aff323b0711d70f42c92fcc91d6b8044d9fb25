@@ -1,0 +1,83 @@
+internal/auth/codex.go
+  h_0ab563f100f4f6 13,84-86,88-92,189-190,229-231,233-234,278-294,491-495
+  s_79e9489da1a128::t_a1d8d52fe0b087 87,232
+  h_0ab563f100f4f6 496
+internal/server/proxy.go
+  s_79e9489da1a128::t_a1d8d52fe0b087 1108-1109,1111-1113
+  h_0ab563f100f4f6 228,301,667,1161-1163
+  h_0ab563f100f4f6 668-670,672-679
+internal/server/api.go
+  s_79e9489da1a128::t_a1d8d52fe0b087 730-732,735
+internal/telemetry/store.go
+  h_0ab563f100f4f6 21-22
+plugin/sidecars/byom_studio/src/ui.tmpl.html
+  s_79e9489da1a128::t_f6ec5f40a9a3fc 2996-2999,3039-3042,3057-3059,3093-3097,3117,3139-3141,3209,3213,3216-3219,3226,3241-3246,3259-3272,3279,3292,3304,3308,3310,5586-5600,5930-5937,5953-5958
+internal/server/studio_codex_workspace_test.go
+  s_79e9489da1a128::t_f6ec5f40a9a3fc 27
+internal/server/studio_codex_fast_test.go
+  h_0ab563f100f4f6 1-19,21,23-48,52-92,94-112
+  s_79e9489da1a128::t_f6ec5f40a9a3fc 20,22,49-51,93
+README.md
+  h_0ab563f100f4f6 309-310
+README.vi.md
+  h_0ab563f100f4f6 309-310
+README.zh-CN.md
+  h_0ab563f100f4f6 272-273
+cmd/agy-byom/cli_ux_test.go
+  h_0ab563f100f4f6 550-580
+cmd/agy-byom/commands.go
+  h_0ab563f100f4f6 866-906,927-932,1298
+internal/antigravity/settings.go
+  h_0ab563f100f4f6 227,233-236,238-239,241-244
+internal/auth/codex_test.go
+  h_0ab563f100f4f6 488-508
+internal/config/picker.go
+  h_0ab563f100f4f6 1-102
+internal/config/picker_test.go
+  h_0ab563f100f4f6 1-68
+internal/config/types.go
+  h_0ab563f100f4f6 131-134
+internal/config/validate.go
+  h_0ab563f100f4f6 130-132,175-177
+internal/protocol/anthropic.go
+  h_0ab563f100f4f6 130-131
+internal/protocol/responses.go
+  h_0ab563f100f4f6 1033-1037
+internal/router/router.go
+  h_0ab563f100f4f6 19,311-315,458-462
+internal/server/api_fixes_test.go
+  h_0ab563f100f4f6 194-230
+internal/server/cloudcode.go
+  h_0ab563f100f4f6 462-469,471,473-481,495-501,859-861,1032,1059
+internal/server/codex_fast_test.go
+  h_0ab563f100f4f6 1-194
+plugin/sidecars/byom_studio/src/en.json
+  h_0ab563f100f4f6 143-147
+plugin/sidecars/byom_studio/src/vi.json
+  h_0ab563f100f4f6 143-147
+plugin/sidecars/byom_studio/src/zh.json
+  h_0ab563f100f4f6 143-147
+plugin/sidecars/byom_studio/ui.html
+  h_0ab563f100f4f6 2189-2193,2832-2836,3475-3479,4927-4930,4970-4973,4988-4990,5024-5028,5048,5070-5072,5140,5144,5147-5150,5157,5172-5177,5190-5203,5210,5223,5235,5239,5241,7517-7531,7861-7868,7884-7889
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "84aff323b0711d70f42c92fcc91d6b8044d9fb25",
+  "prompts": {},
+  "humans": {
+    "h_0ab563f100f4f6": {
+      "author": "liuzou1991 <14039390+liuzou1991@users.noreply.github.com>"
+    }
+  },
+  "sessions": {
+    "s_79e9489da1a128": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "0dda84ae-4ed9-4f7c-9cd0-9d0353687032",
+        "model": "byom/xai-grok-4.7-high"
+      },
+      "human_author": "liuzou1991 <14039390+liuzou1991@users.noreply.github.com>"
+    }
+  }
+}
