@@ -1,0 +1,27 @@
+plugin/sidecars/byom_studio/src/en.json
+  s_79e9489da1a128::t_d9af75aac7e259 125
+plugin/sidecars/byom_studio/src/ui.tmpl.html
+  s_79e9489da1a128::t_d9af75aac7e259 938-950,3652,4968-4970,4982-4984,4991,5331-5359,5490
+internal/server/studio_codex_workspace_test.go
+  s_79e9489da1a128::t_d9af75aac7e259 67-72,75
+plugin/sidecars/byom_studio/src/vi.json
+  s_79e9489da1a128::t_d9af75aac7e259 125
+plugin/sidecars/byom_studio/src/zh.json
+  s_79e9489da1a128::t_d9af75aac7e259 125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "50e7c82fe078fd29d6c33ff72b48b5274fa6c4f7",
+  "prompts": {},
+  "sessions": {
+    "s_79e9489da1a128": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "0dda84ae-4ed9-4f7c-9cd0-9d0353687032",
+        "model": "byom/xai-grok-4.7-high"
+      },
+      "human_author": "liuzou1991 <14039390+liuzou1991@users.noreply.github.com>"
+    }
+  }
+}
