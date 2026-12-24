@@ -43,6 +43,7 @@ internal/server/server.go
   s_c99af74672ec6b::t_7b259bf2d06ee5 275
 README.zh-CN.md
   s_ccd7a394335456::t_2aa04bc75ad958 361-376
+  s_79e9489da1a128::t_3e1e6be2ebe7d3 397
 internal/plugin/dist/sidecars/byom_studio/main.mjs
   s_2efa5e44d9de77::t_d90b8e4f92b008 119-122
 internal/auth/codex_test.go
@@ -55,6 +56,7 @@ internal/server/studio_codex_workspace_test.go
   s_c99af74672ec6b::t_a3d7163c985447 122-125
 README.vi.md
   s_ccd7a394335456::t_2aa04bc75ad958 398-413
+  s_79e9489da1a128::t_3e1e6be2ebe7d3 434
 internal/server/api.go
   s_c99af74672ec6b::t_7b259bf2d06ee5 1823-1839
   s_c99af74672ec6b::t_a3d7163c985447 1908-1912
@@ -62,6 +64,7 @@ internal/server/codex_proxy_test.go
   s_c99af74672ec6b::t_a7bbb7468e7a0d 277,279-281,304-305
 README.md
   s_ccd7a394335456::t_2aa04bc75ad958 398-413
+  s_79e9489da1a128::t_3e1e6be2ebe7d3 434
 internal/auth/codex.go
   s_c99af74672ec6b::t_7b259bf2d06ee5 109,111-116,133-138,151,373,377-379,406
   s_c99af74672ec6b::t_98c26aa64453a4 110,141,163,376
@@ -110,6 +113,14 @@ internal/plugin/dist/sidecars/byom_studio/ui.html
         "model": "byom/gpt-6.3-astra-high"
       },
       "human_author": "zhou.liu <zhou.liu@ly.com>"
+    },
+    "s_79e9489da1a128": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "0dda84ae-4ed9-4f7c-9cd0-9d0353687032",
+        "model": "byom/xai-grok-4.7-high"
+      },
+      "human_author": "liuzou1991 <14039390+liuzou1991@users.noreply.github.com>"
     },
     "s_c99af74672ec6b": {
       "agent_id": {
