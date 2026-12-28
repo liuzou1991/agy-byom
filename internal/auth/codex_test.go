@@ -39,7 +39,9 @@ type codexTestIssuer struct {
 	refreshCount int
 	// refreshIDSub, when set, makes refresh responses include a signed ID
 	// token with this subject (missing-subject import safety test).
-	refreshIDSub string
+	refreshIDSub       string
+	workspaceID        string
+	refreshWorkspaceID string
 }
 
 func (f *codexTestIssuer) signJWT(claims map[string]any) string {
@@ -94,8 +96,9 @@ func newCodexTestIssuer(t *testing.T) *codexTestIssuer {
 					"email": "free@example.com", "name": "Free User",
 					"iat": now, "exp": now + 3600,
 					"https://api.openai.com/auth": map[string]any{
-						"chatgpt_account_id": "acct_id_token",
-						"chatgpt_plan_type":  "free",
+						"chatgpt_account_id":   firstNonEmpty(f.workspaceID, "acct_id_token"),
+						"chatgpt_account_name": "Test Workspace",
+						"chatgpt_plan_type":    "free",
 					},
 				})
 				accessToken := unsignedJWT(map[string]any{
@@ -113,6 +116,9 @@ func newCodexTestIssuer(t *testing.T) *codexTestIssuer {
 					"refresh_token": "rt_codex_2",
 					"token_type":    "Bearer",
 					"expires_in":    3600,
+				}
+				if f.refreshWorkspaceID != "" {
+					resp["access_token"] = unsignedJWT(map[string]any{"chatgpt_account_id": f.refreshWorkspaceID})
 				}
 				if f.refreshIDSub != "" {
 					resp["id_token"] = f.signJWT(map[string]any{
@@ -399,7 +405,11 @@ func TestImportCodexMissingSubjectRefreshSafety(t *testing.T) {
 		t.Fatalf("refresh after missing-subject import must succeed: %v", err)
 	}
 	if ti.AccessToken != "at_codex_refreshed" {
-		t.Fatalf("unexpected refreshed token: %q", ti.AccessToken)
+		t.Fatal("unexpected refreshed token")
+	}
+	rows := readStoreAccounts(t, mgr.path)
+	if len(rows) != 1 || rows[0].Subject != issuer.refreshIDSub || rows[0].ID != acc.ID {
+		t.Fatal("verified member not bound to the original opaque import")
 	}
 }
 

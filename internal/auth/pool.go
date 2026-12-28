@@ -317,11 +317,7 @@ func (m *SIWCManager) ResetCooldown(id string) ([]AccountSummary, error) {
 		st.LastErrorAt = 0
 	}
 	m.poolMu.Unlock()
-	out := make([]AccountSummary, 0, len(accounts))
-	for _, a := range accounts {
-		out = append(out, m.summarizeWithPool(a))
-	}
-	return out, nil
+	return m.accountSummaries(accounts), nil
 }
 
 // effectivePriority orders accounts: explicit positive Priority first, then
@@ -336,6 +332,7 @@ func effectivePriority(a Account, idx int) int {
 // SelectPoolCandidate picks the next usable account for a model and returns
 // its (possibly refreshed) token. preferredAccountID pins the provider to one
 // account (no rotation); excludeIDs skips accounts already tried this request.
+// The router may still fall back to another provider under the global policy.
 func (m *SIWCManager) SelectPoolCandidate(ctx context.Context, preferredAccountID, model string, excludeIDs map[string]bool) (TokenInfo, error) {
 	m.mu.Lock()
 	doc, err := m.readStoreLocked()

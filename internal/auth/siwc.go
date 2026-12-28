@@ -66,6 +66,8 @@ var siwcErrorMessages = map[string]string{
 }
 
 type Account struct {
+	WorkspaceName     string    `json:"workspaceName,omitempty"`
+	WorkspaceLabel    string    `json:"workspaceLabel,omitempty"`
 	ID                string    `json:"id"`
 	Email             string    `json:"email,omitempty"`
 	Name              string    `json:"name,omitempty"`
@@ -90,22 +92,30 @@ type Account struct {
 
 // AccountSummary is the public, secret-free view returned by API/CLI/UI.
 type AccountSummary struct {
-	ID             string    `json:"id"`
-	Email          string    `json:"email,omitempty"`
-	Name           string    `json:"name,omitempty"`
-	AuthMode       string    `json:"authMode,omitempty"`
-	PlanType       string    `json:"planType,omitempty"`
-	Status         string    `json:"status"`
-	SharingEnabled bool      `json:"sharingEnabled"`
-	Active         bool      `json:"active"`
-	Disabled       bool      `json:"disabled,omitempty"`
-	Priority       int       `json:"priority,omitempty"`
-	CooldownUntil  int64     `json:"cooldownUntil,omitempty"` // unix ms; earliest lock expiry
-	CooldownReason string    `json:"cooldownReason,omitempty"`
-	LastErrorCode  int       `json:"lastErrorCode,omitempty"`
-	RequestCount   int64     `json:"requestCount,omitempty"`
-	ExpiresAt      int64     `json:"expiresAt,omitempty"`
-	UpdatedAt      time.Time `json:"updatedAt,omitempty"`
+	// A workspace ID alone cannot establish which member to reauthorize.
+	WorkspaceMemberMissing bool `json:"workspaceMemberMissing,omitempty"`
+
+	WorkspaceLabel   string    `json:"workspaceLabel,omitempty"`
+	WorkspaceName    string    `json:"workspaceName,omitempty"`
+	WorkspaceTag     string    `json:"workspaceTag,omitempty"`
+	WorkspaceMissing bool      `json:"workspaceMissing,omitempty"`
+	UpdatedExisting  bool      `json:"updatedExisting,omitempty"` // Only on a completed login/import.
+	ID               string    `json:"id"`
+	Email            string    `json:"email,omitempty"`
+	Name             string    `json:"name,omitempty"`
+	AuthMode         string    `json:"authMode,omitempty"`
+	PlanType         string    `json:"planType,omitempty"`
+	Status           string    `json:"status"`
+	SharingEnabled   bool      `json:"sharingEnabled"`
+	Active           bool      `json:"active"`
+	Disabled         bool      `json:"disabled,omitempty"`
+	Priority         int       `json:"priority,omitempty"`
+	CooldownUntil    int64     `json:"cooldownUntil,omitempty"` // unix ms; earliest lock expiry
+	CooldownReason   string    `json:"cooldownReason,omitempty"`
+	LastErrorCode    int       `json:"lastErrorCode,omitempty"`
+	RequestCount     int64     `json:"requestCount,omitempty"`
+	ExpiresAt        int64     `json:"expiresAt,omitempty"`
+	UpdatedAt        time.Time `json:"updatedAt,omitempty"`
 }
 
 type accountStoreFile struct {
@@ -189,7 +199,6 @@ type SIWCManager struct {
 
 	loginMu     sync.Mutex
 	loginCancel context.CancelFunc
-	signInOwned bool // BeginSignIn owns the reserved slot until StartSignIn takes over
 	signInState SignInStatus
 }
 
@@ -233,11 +242,10 @@ func (m *SIWCManager) BeginSignInWithMode(existingID string, reconsent bool, mod
 		m.loginMu.Unlock()
 		return SignInStatus{}, errors.New("a ChatGPT sign-in flow is already in progress")
 	}
-	// Reserve the slot synchronously so a second BeginSignIn cannot race in
-	// before the goroutine's StartSignIn registers its cancel func.
+	// Reserve the slot through publication of the final result. Otherwise
+	// a new workspace login could receive the previous login's status.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	m.loginCancel = cancel
-	m.signInOwned = true
 	now := m.now().UTC()
 	m.signInState = SignInStatus{Status: "starting", StartedAt: now, UpdatedAt: now}
 	// Snapshot now: the flow below may finish before this function returns.
@@ -245,7 +253,7 @@ func (m *SIWCManager) BeginSignInWithMode(existingID string, reconsent bool, mod
 	m.loginMu.Unlock()
 
 	go func() {
-		acc, err := m.StartSignInWithMode(ctx, existingID, reconsent, mode, openBrowser, func(authURL string) {
+		acc, err := m.runSignIn(ctx, existingID, reconsent, mode, openBrowser, func(authURL string) {
 			m.loginMu.Lock()
 			m.signInState.Status = "pending"
 			m.signInState.LoginURL = authURL
@@ -254,6 +262,7 @@ func (m *SIWCManager) BeginSignInWithMode(existingID string, reconsent bool, mod
 		})
 		cancel()
 		m.loginMu.Lock()
+		m.loginCancel = nil
 		m.signInState.LoginURL = ""
 		m.signInState.UpdatedAt = m.now().UTC()
 		switch {
@@ -322,11 +331,7 @@ func (m *SIWCManager) List() ([]AccountSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]AccountSummary, 0, len(accounts))
-	for _, a := range accounts {
-		out = append(out, m.summarizeWithPool(a))
-	}
-	return out, nil
+	return m.accountSummaries(accounts), nil
 }
 
 func (m *SIWCManager) ActiveAccount() (AccountSummary, bool, error) {
@@ -415,11 +420,7 @@ func (m *SIWCManager) Remove(ctx context.Context, id string) ([]AccountSummary, 
 	if target.RefreshToken != "" && target.ClientID != "" {
 		_ = m.revokeBestEffort(ctx, target.ClientID, target.RefreshToken)
 	}
-	out := make([]AccountSummary, 0, len(kept))
-	for _, a := range kept {
-		out = append(out, m.summarizeWithPool(a))
-	}
-	return out, nil
+	return m.accountSummaries(kept), nil
 }
 
 // StartSignIn opens a loopback callback listener on 127.0.0.1, launches the browser
@@ -435,13 +436,6 @@ func (m *SIWCManager) StartSignIn(ctx context.Context, existingID string, recons
 func (m *SIWCManager) StartSignInWithMode(ctx context.Context, existingID string, reconsent bool, mode string, openBrowser func(string) error, onAuthURL ...func(string)) (AccountSummary, error) {
 	mode = normalizeSignInMode(mode)
 	m.loginMu.Lock()
-	if m.signInOwned {
-		// BeginSignIn reserved the slot but its goroutine has not taken over
-		// yet; hand it the same context instead of registering a second one.
-		m.signInOwned = false
-		m.loginMu.Unlock()
-		return m.runSignIn(ctx, existingID, reconsent, mode, openBrowser, onAuthURL, m.loginCancel)
-	}
 	if m.loginCancel != nil {
 		m.loginMu.Unlock()
 		return AccountSummary{}, errors.New("a ChatGPT sign-in flow is already in progress")
@@ -450,7 +444,13 @@ func (m *SIWCManager) StartSignInWithMode(ctx context.Context, existingID string
 	loginCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	m.loginCancel = cancel
 	m.loginMu.Unlock()
-	return m.runSignIn(loginCtx, existingID, reconsent, mode, openBrowser, onAuthURL, cancel)
+	defer func() {
+		cancel()
+		m.loginMu.Lock()
+		m.loginCancel = nil
+		m.loginMu.Unlock()
+	}()
+	return m.runSignIn(loginCtx, existingID, reconsent, mode, openBrowser, onAuthURL...)
 }
 
 // normalizeSignInMode defaults new sign-ins to codex (works on Free accounts).
@@ -463,15 +463,7 @@ func normalizeSignInMode(mode string) string {
 	}
 }
 
-func (m *SIWCManager) runSignIn(loginCtx context.Context, existingID string, reconsent bool, mode string, openBrowser func(string) error, onAuthURL []func(string), cancel context.CancelFunc) (AccountSummary, error) {
-	defer func() {
-		cancel()
-		m.loginMu.Lock()
-		m.loginCancel = nil
-		m.signInOwned = false
-		m.loginMu.Unlock()
-	}()
-
+func (m *SIWCManager) runSignIn(loginCtx context.Context, existingID string, reconsent bool, mode string, openBrowser func(string) error, onAuthURL ...func(string)) (AccountSummary, error) {
 	meta, err := m.discover(loginCtx)
 	if err != nil {
 		return AccountSummary{}, err
@@ -494,6 +486,12 @@ func (m *SIWCManager) runSignIn(loginCtx context.Context, existingID string, rec
 		}
 		if existing == nil {
 			return AccountSummary{}, fmt.Errorf("ChatGPT account %q not found", existingID)
+		}
+		if normalizeAuthMode(existing.AuthMode) != mode {
+			return AccountSummary{}, errWorkspaceMismatch
+		}
+		if mode == AuthModeCodex && existing.Subject == "" {
+			return AccountSummary{}, errMemberUnknown
 		}
 	}
 
@@ -752,13 +750,15 @@ func (m *SIWCManager) runSignIn(loginCtx context.Context, existingID string, rec
 		UpdatedAt:         m.now().UTC(),
 	}
 	if isCodex {
-		// Account id / plan may live in the access token or the ID token
-		// (9router reads the ID token; some responses only fill the access
-		// token) — take whichever is non-empty.
+		// Both token shapes occur in Codex OAuth. Never choose between
+		// disagreeing workspace IDs, even if the member is the same.
 		claims := extractOpenAIJWTClaims(tokData.AccessToken)
 		idClaims := extractOpenAIJWTClaims(tokData.IDToken)
-		acc.ID = "chatgpt-codex-" + subjectHash(subject)[:10]
-		acc.ChatGPTAccountID = firstNonEmpty(claims.ChatGPTAccountID, idClaims.ChatGPTAccountID)
+		acc.ChatGPTAccountID, err = codexWorkspaceID(claims, idClaims)
+		if err != nil {
+			return AccountSummary{}, err
+		}
+		acc.WorkspaceName = verifiedWorkspaceName(idClaims)
 		acc.PlanType = firstNonEmpty(claims.PlanType, idClaims.PlanType)
 		acc.Email = firstNonEmpty(acc.Email, claims.Email, idClaims.Email)
 		acc.Name = firstNonEmpty(acc.Name, claims.Name, idClaims.Name)
@@ -774,49 +774,7 @@ func (m *SIWCManager) runSignIn(loginCtx context.Context, existingID string, rec
 			acc.ExpiresAt = exp * 1000
 		}
 	}
-	if existing != nil {
-		acc.ID = existing.ID
-	}
-
-	release, err := m.lockStore(loginCtx)
-	if err != nil {
-		return AccountSummary{}, err
-	}
-	defer release()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	accounts, err := m.readLocked()
-	if err != nil {
-		return AccountSummary{}, err
-	}
-	hasActive := false
-	updated := false
-	maxPriority := 0
-	for i := range accounts {
-		if accounts[i].Active {
-			hasActive = true
-		}
-		if accounts[i].Priority > maxPriority {
-			maxPriority = accounts[i].Priority
-		}
-		if accounts[i].Subject == subject || accounts[i].ID == acc.ID {
-			acc.ID = accounts[i].ID
-			acc.Active = accounts[i].Active
-			acc.Disabled = accounts[i].Disabled
-			acc.Priority = accounts[i].Priority
-			accounts[i] = acc
-			updated = true
-		}
-	}
-	if !updated {
-		acc.Active = !hasActive
-		acc.Priority = maxPriority + 1
-		accounts = append(accounts, acc)
-	}
-	if err := m.writeLocked(accounts); err != nil {
-		return AccountSummary{}, err
-	}
-	return m.summarizeWithPool(acc), nil
+	return m.saveLogin(loginCtx, acc, existingID)
 }
 
 // AccessToken returns a valid Bearer access token for accountID (or the active
@@ -991,6 +949,7 @@ func (m *SIWCManager) tokenForAccount(ctx context.Context, accountID string, for
 		return m.tokenInfo(acc), errors.New("ChatGPT access token expired and no refresh token is available")
 	}
 
+	beforeRefresh := acc
 	refreshForm := url.Values{
 		"grant_type":    {"refresh_token"},
 		"client_id":     {acc.ClientID},
@@ -1016,7 +975,7 @@ func (m *SIWCManager) tokenForAccount(ctx context.Context, accountID string, for
 			// Persisting the reauth state must not fail silently: the
 			// caller only sees the grant error, so surface the write
 			// failure too (account ID only, never token values).
-			if _, perr := m.writeBackRefreshed(ctx, acc); perr != nil {
+			if _, perr := m.writeBackRefreshed(ctx, beforeRefresh, acc); perr != nil {
 				log.Printf("[siwc] warning: could not persist reauth state for account %s: %v", acc.ID, perr)
 				err = errors.Join(err, perr)
 			}
@@ -1035,7 +994,15 @@ func (m *SIWCManager) tokenForAccount(ctx context.Context, accountID string, for
 			return m.tokenInfo(acc), verr
 		}
 		if acc.Subject != "" && acc.Subject != sub {
+			if isCodex {
+				return m.rejectCodexRefresh(ctx, beforeRefresh)
+			}
 			return m.tokenInfo(acc), errors.New("refreshed ChatGPT token subject mismatch")
+		}
+		// Only a verified ID token may supply the missing member of an
+		// opaque import. Never infer it from an email or the workspace.
+		if isCodex && acc.Subject == "" {
+			acc.Subject = sub
 		}
 		if email != "" {
 			acc.Email = email
@@ -1058,9 +1025,13 @@ func (m *SIWCManager) tokenForAccount(ctx context.Context, accountID string, for
 	if isCodex {
 		claims := extractOpenAIJWTClaims(tokData.AccessToken)
 		idClaims := extractOpenAIJWTClaims(tokData.IDToken)
-		if id := firstNonEmpty(claims.ChatGPTAccountID, idClaims.ChatGPTAccountID); id != "" {
-			acc.ChatGPTAccountID = id
+		// A refresh may omit routing metadata but must not switch workspaces.
+		workspace, workspaceErr := codexWorkspaceID(claims, idClaims, acc.ChatGPTAccountID)
+		if workspaceErr != nil || (acc.Subject != "" && claims.Subject != "" && claims.Subject != acc.Subject) {
+			return m.rejectCodexRefresh(ctx, beforeRefresh)
 		}
+		acc.WorkspaceName = firstNonEmpty(verifiedWorkspaceName(idClaims), acc.WorkspaceName)
+		acc.ChatGPTAccountID = workspace
 		if plan := firstNonEmpty(claims.PlanType, idClaims.PlanType); plan != "" {
 			acc.PlanType = plan
 		}
@@ -1085,14 +1056,24 @@ func (m *SIWCManager) tokenForAccount(ctx context.Context, accountID string, for
 	// The upstream refresh token is already spent at this point, so a lost
 	// write-back would leave the store holding a dead token: retry once,
 	// then warn loudly instead of failing silently.
-	out, werr := m.writeBackRefreshed(ctx, acc)
+	out, werr := m.writeBackRefreshed(ctx, beforeRefresh, acc)
 	if werr != nil {
-		out, werr = m.writeBackRefreshed(ctx, acc)
+		out, werr = m.writeBackRefreshed(ctx, beforeRefresh, acc)
 	}
 	if werr != nil {
 		log.Printf("[siwc] WARNING: account %s: refresh token rotated but the new token was not persisted: %v; the next refresh will need a new sign-in", acc.ID, werr)
 	}
 	return m.tokenInfo(out), werr
+}
+
+// A mismatched refresh may have rotated the grant. Block retries only if
+// the stored credentials still belong to this exchange.
+func (m *SIWCManager) rejectCodexRefresh(ctx context.Context, before Account) (TokenInfo, error) {
+	blocked := before
+	blocked.Status, blocked.AccessToken, blocked.RefreshToken = "reauth_required", "", ""
+	blocked.UpdatedAt = m.now().UTC()
+	_, err := m.writeBackRefreshed(ctx, before, blocked)
+	return TokenInfo{}, errors.Join(errWorkspaceMismatch, err)
 }
 
 // readAccountLocked re-reads one account from the store under the store
@@ -1126,7 +1107,7 @@ func (m *SIWCManager) readAccountLocked(ctx context.Context, accountID string) (
 //
 // An account that is no longer in the store is not an error: there is
 // nothing left to update.
-func (m *SIWCManager) writeBackRefreshed(ctx context.Context, acc Account) (Account, error) {
+func (m *SIWCManager) writeBackRefreshed(ctx context.Context, before, acc Account) (Account, error) {
 	// The refresh token was already rotated upstream, so the write-back must
 	// not be cancelled by a disconnecting client: it would leave the store
 	// holding the spent token. The store lock's own bounded wait applies.
@@ -1147,6 +1128,15 @@ func (m *SIWCManager) writeBackRefreshed(ctx context.Context, acc Account) (Acco
 	for i := range fresh {
 		if fresh[i].ID != acc.ID {
 			continue
+		}
+		// A concurrent sign-in or import can replace credentials during the
+		// exchange. Never overwrite it, even for an invalid_grant response.
+		if fresh[i].AccessToken != before.AccessToken || fresh[i].RefreshToken != before.RefreshToken ||
+			fresh[i].Subject != before.Subject || fresh[i].ChatGPTAccountID != before.ChatGPTAccountID {
+			return fresh[i], nil
+		}
+		if fresh[i].Subject == "" && acc.AuthMode == AuthModeCodex && acc.Subject != "" {
+			fresh[i].Subject = acc.Subject
 		}
 		fresh[i] = mergeRefreshedAccount(fresh[i], acc)
 		out = fresh[i]
@@ -1497,7 +1487,7 @@ func audienceIncludes(aud any, clientID string) bool {
 // mergeRefreshedAccount copies only the fields a token refresh owns from the
 // refreshed record onto the freshly re-read store record. Every user- or
 // sign-in-controlled field (ID, Subject, ClientID, HostID, AuthMode, Active,
-// Disabled, Priority) keeps its current value, so a disable/reorder made
+// Disabled, Priority, WorkspaceLabel) keeps its current value, so a disable/reorder made
 // while the refresh was in flight is never reverted.
 //
 // Copied unconditionally: Status, Scopes, SharingEnabled, AccessToken,
@@ -1509,6 +1499,9 @@ func audienceIncludes(aud any, clientID string) bool {
 // On the grant-error path the same list applies with the tokens already
 // cleared and Status set to reauth_required.
 func mergeRefreshedAccount(fresh, refreshed Account) Account {
+	if refreshed.WorkspaceName != "" {
+		fresh.WorkspaceName = refreshed.WorkspaceName
+	}
 	if refreshed.Email != "" {
 		fresh.Email = refreshed.Email
 	}
@@ -1751,7 +1744,7 @@ func (m *SIWCManager) writeStoreLocked(doc accountStoreFile) error {
 }
 
 func summarize(a Account) AccountSummary {
-	return AccountSummary{
+	out := AccountSummary{
 		ID:             a.ID,
 		Email:          a.Email,
 		Name:           a.Name,
@@ -1765,6 +1758,13 @@ func summarize(a Account) AccountSummary {
 		ExpiresAt:      a.ExpiresAt,
 		UpdatedAt:      a.UpdatedAt,
 	}
+	if out.AuthMode == AuthModeCodex {
+		out.WorkspaceName, out.WorkspaceLabel = a.WorkspaceName, a.WorkspaceLabel
+		out.WorkspaceMissing = a.ChatGPTAccountID == ""
+		out.WorkspaceMemberMissing = a.Subject == ""
+		out.WorkspaceTag = subjectHash(a.ID)[:8]
+	}
+	return out
 }
 
 type SIWCError struct {

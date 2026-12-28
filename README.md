@@ -409,6 +409,24 @@ agy-byom import-config --file config-export.json --mode merge --sync
 
 Run `agy-byom presets --json` for the full list. It includes Anthropic, OpenAI, OpenRouter, AI/ML API, UnderSky, DeepSeek, Groq, Together, Fireworks, Gemini, Qwen/DashScope, Z.ai, Kimi, Kiro, Ollama, LM Studio, vLLM, llama.cpp, ChatGPT, NVIDIA, Mistral/Codestral, Cerebras, SambaNova, SiliconFlow, Novita, Hugging Face, xAI, MiniMax, OpenCode and Workers AI. Supply `--model` when a preset has no default, and `--account-id` for Workers AI.
 
+### Multiple ChatGPT workspaces with one email (Codex)
+
+Choose **Add account** in Studio or run `agy-byom chatgpt login` once per workspace. Select the intended personal or Team workspace on the OpenAI authorization page. When OpenAI supplies distinct workspace IDs, the same member can keep both logins. Members of the same Team also get separate entries. Signing in again or running `agy-byom chatgpt import-codex` for the same member and workspace updates that entry in place, keeping its local ID, label, order and enabled state.
+
+Run `agy-byom chatgpt status` and copy the **full local ID** into `ID` below. The short `#tag` is for display only. A local label (up to 64 characters) helps distinguish entries even if no workspace name is available.
+
+```bash
+agy-byom chatgpt label --account "$ID" --label "Engineering"
+# agy-byom chatgpt label --account "$ID" --label ""  # clear the label
+# agy-byom chatgpt login --account "$ID"             # reauthorize this entry only
+```
+
+New entries join the pool enabled. An unpinned pool can send conversation history to another workspace on rotation or retry. `agy-byom chatgpt models --add --sync --account "$ID"` pins **only this provider** to one account. `chatgpt use` changes the active account, not the pin; `chatgpt models --add` without `--account` restores pool mode.
+
+**A pin is not a global isolation policy.** For example, after a 429 the gateway can fall back to another enabled provider pinned to a different Team. To restrict where conversations go, disable global fallback (`routing.fallbackEnabled: false`) and review other providers and automatic routes. Clearing the fallback order alone is not enough.
+
+If an older entry has a known member but no workspace ID, reauthorize it and select its original workspace. A known mismatch stops the update. If the member is unknown, use **Add account** with a fully identified login instead of overwriting the old entry. Check the new ID and provider pins before retiring the old entry. If the old entry already names the same workspace but lacks a member, sign-in can still be blocked. Verify its pins and remove it only if unused, then sign in again. Do not share the store with an older gateway.
+
 ## Optional outbound proxy
 
 Set **BYOM Studio → Advanced → Outbound proxy**, or add `proxyUrl` under `server` in `config.json` (for example, `"proxyUrl": "http://proxy.example.net:8080"`). Supported schemes are `http://`, `https://`, `socks5://`, and `socks5h://`. Go treats both SOCKS schemes the same: the proxy resolves the destination hostname.
@@ -429,7 +447,7 @@ All commands take the `agy-byom` prefix:
 | `add-provider` / `detect-local [--add] [--sync]` | Add providers / scan local runtimes non-interactively (`--account-id` for Workers AI; `--reasoning on --efforts low,medium,high --default-effort high` for reasoning models without a preset) |
 | `export-config` / `import-config` | Export redacted JSON/base64; import with merge or replace |
 | `test-tools --provider <id>` | Verify function calling against Antigravity's tool format |
-| `chatgpt <login\|status\|models\|use\|logout>` | Manage ChatGPT OAuth accounts, pool rotation, and models |
+| `chatgpt <login\|import-codex\|status\|label\|models\|pool\|use\|logout>` | Manage ChatGPT OAuth accounts, pool rotation, and models |
 | `env [--shell sh\|bash\|zsh\|fish\|powershell] [--json]` | Print exports for plain `agy` (Bash: `eval "$(agy-byom env --shell bash)"`). Sets `GOOGLE_API_KEY` to a local placeholder; does not clear an existing `GEMINI_API_KEY`. Use a dedicated shell. |
 | `agy [--model ...]` | Isolated `agy` CLI session routed through the gateway |
 | `sync-antigravity [--remove] [--unlock-orchestrator] [--vscode]` | Apply or remove integration across App 2.0, IDE, and CLI |

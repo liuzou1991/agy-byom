@@ -274,9 +274,11 @@ func TestChatGPTModelsAPICodex(t *testing.T) {
 }
 
 // The import endpoint must ignore any body-supplied path (fixed ~/.codex only).
-// We cannot create a real ~/.codex in tests, so we assert the failure mode: a
-// body path pointing at a valid auth file must NOT be imported.
+// Use an empty home so tests never touch a developer's Codex credentials.
 func TestChatGPTImportCodexAPIFixedPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	issuer := newFakeSIWCIssuer(t)
 	srv := newCodexTestServer(t, issuer, "https://chatgpt.com/backend-api/codex")
 	ts := httptest.NewServer(srv.Handler())
@@ -299,18 +301,8 @@ func TestChatGPTImportCodexAPIFixedPath(t *testing.T) {
 	defer resp.Body.Close()
 	var out map[string]any
 	_ = json.NewDecoder(resp.Body).Decode(&out)
-	// Either the real ~/.codex/auth.json exists on this machine (then ok:true
-	// but never the smuggled subject) or it does not (ok:false). Both prove the
-	// body path was ignored.
-	if out["ok"] == true {
-		accRaw, _ := json.Marshal(out["account"])
-		if strings.Contains(string(accRaw), "smuggled") {
-			t.Fatalf("import endpoint used body-supplied path: %s", accRaw)
-		}
-	} else {
-		if resp.StatusCode != http.StatusBadRequest {
-			t.Fatalf("expected 400 when no real codex login exists, got %d %v", resp.StatusCode, out)
-		}
+	if resp.StatusCode != http.StatusBadRequest || out["ok"] != false {
+		t.Fatalf("expected empty home to reject import, got %d", resp.StatusCode)
 	}
 	accounts, _ := srv.siwc.List()
 	for _, a := range accounts {

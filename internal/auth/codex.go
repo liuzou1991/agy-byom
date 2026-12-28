@@ -106,12 +106,14 @@ func ApplyCodexHeaders(req *http.Request, accountID, sessionID string) {
 }
 
 type openAIJWTClaims struct {
-	Subject          string
-	Email            string
-	Name             string
-	ChatGPTAccountID string
-	PlanType         string
-	ExpUnix          int64
+	TopLevelAccountID string
+	AccountName       string
+	Subject           string
+	Email             string
+	Name              string
+	ChatGPTAccountID  string
+	PlanType          string
+	ExpUnix           int64
 }
 
 // extractOpenAIJWTClaims decodes the JWT payload for metadata only (account
@@ -128,13 +130,15 @@ func extractOpenAIJWTClaims(token string) openAIJWTClaims {
 		return out
 	}
 	var claims struct {
-		Sub   string  `json:"sub"`
-		Email string  `json:"email"`
-		Name  string  `json:"name"`
-		Exp   float64 `json:"exp"`
-		Auth  struct {
+		TopLevelAccountID string  `json:"chatgpt_account_id"`
+		Sub               string  `json:"sub"`
+		Email             string  `json:"email"`
+		Name              string  `json:"name"`
+		Exp               float64 `json:"exp"`
+		Auth              struct {
 			ChatGPTAccountID string `json:"chatgpt_account_id"`
 			ChatGPTPlanType  string `json:"chatgpt_plan_type"`
+			AccountName      string `json:"chatgpt_account_name"`
 		} `json:"https://api.openai.com/auth"`
 		Profile struct {
 			Email string `json:"email"`
@@ -144,6 +148,7 @@ func extractOpenAIJWTClaims(token string) openAIJWTClaims {
 	if json.Unmarshal(raw, &claims) != nil {
 		return out
 	}
+	out.TopLevelAccountID = claims.TopLevelAccountID
 	out.Subject = claims.Sub
 	out.Email = claims.Email
 	if out.Email == "" {
@@ -155,6 +160,7 @@ func extractOpenAIJWTClaims(token string) openAIJWTClaims {
 	}
 	out.ChatGPTAccountID = claims.Auth.ChatGPTAccountID
 	out.PlanType = claims.Auth.ChatGPTPlanType
+	out.AccountName = claims.Auth.AccountName
 	out.ExpUnix = int64(claims.Exp)
 	return out
 }
@@ -364,15 +370,14 @@ func (m *SIWCManager) ImportCodexAuthFile(path string) (AccountSummary, error) {
 
 	claims := extractOpenAIJWTClaims(accessToken)
 	idClaims := extractOpenAIJWTClaims(idToken)
-	subject := firstNonEmpty(claims.Subject, idClaims.Subject)
+	subject := firstNonEmpty(idClaims.Subject, claims.Subject)
 	email := firstNonEmpty(claims.Email, idClaims.Email)
 	name := firstNonEmpty(claims.Name, idClaims.Name)
-	accountID = firstNonEmpty(accountID, claims.ChatGPTAccountID, idClaims.ChatGPTAccountID)
+	accountID, err = codexWorkspaceID(claims, idClaims, accountID, doc.AccountID)
+	if err != nil {
+		return AccountSummary{}, err
+	}
 	plan := firstNonEmpty(claims.PlanType, idClaims.PlanType)
-	// Never store the raw token as Subject: a later refresh may return an
-	// id_token with the real sub and the mismatch check would then fail.
-	// Hash the best stable identity we have for the row ID only.
-	hashKey := firstNonEmpty(subject, accountID, email, accessToken)
 	nowMs := m.now().UnixMilli()
 	expiresAt := nowMs + int64((55 * time.Minute).Milliseconds())
 	if exp := claims.ExpUnix; exp > 0 {
@@ -382,7 +387,6 @@ func (m *SIWCManager) ImportCodexAuthFile(path string) (AccountSummary, error) {
 	}
 
 	acc := Account{
-		ID:               "chatgpt-codex-" + subjectHash(hashKey)[:10],
 		Email:            email,
 		Name:             name,
 		Subject:          subject,
@@ -399,45 +403,7 @@ func (m *SIWCManager) ImportCodexAuthFile(path string) (AccountSummary, error) {
 		UpdatedAt:        m.now().UTC(),
 	}
 
-	release, err := m.lockStore(context.Background())
-	if err != nil {
-		return AccountSummary{}, err
-	}
-	defer release()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	accounts, err := m.readLocked()
-	if err != nil {
-		return AccountSummary{}, err
-	}
-	hasActive := false
-	updated := false
-	maxPriority := 0
-	for i := range accounts {
-		if accounts[i].Active {
-			hasActive = true
-		}
-		if accounts[i].Priority > maxPriority {
-			maxPriority = accounts[i].Priority
-		}
-		if (subject != "" && accounts[i].Subject == subject) || accounts[i].ID == acc.ID {
-			acc.ID = accounts[i].ID
-			acc.Active = accounts[i].Active
-			acc.Disabled = accounts[i].Disabled
-			acc.Priority = accounts[i].Priority
-			accounts[i] = acc
-			updated = true
-		}
-	}
-	if !updated {
-		acc.Active = !hasActive
-		acc.Priority = maxPriority + 1
-		accounts = append(accounts, acc)
-	}
-	if err := m.writeLocked(accounts); err != nil {
-		return AccountSummary{}, err
-	}
-	return m.summarizeWithPool(acc), nil
+	return m.saveLogin(context.Background(), acc, "")
 }
 
 // FetchModels lists the models available to one ChatGPT account on its proper

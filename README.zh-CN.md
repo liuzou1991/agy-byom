@@ -370,6 +370,24 @@ agy-byom import-config --file config-export.json --mode merge --sync
 
 运行 `agy-byom presets --json` 查看完整列表，包括 Anthropic、OpenAI、OpenRouter、AI/ML API、UnderSky、DeepSeek、Groq、Together、Fireworks、Gemini、Qwen/DashScope、Z.ai、Kimi、Kiro、Ollama、LM Studio、vLLM、llama.cpp、ChatGPT、NVIDIA、Mistral/Codestral、Cerebras、SambaNova、SiliconFlow、Novita、Hugging Face、xAI、MiniMax、OpenCode 和 Workers AI。预设没有默认模型时请提供 `--model`；Workers AI 还需提供 `--account-id`。
 
+### 同一邮箱使用多个 ChatGPT 工作区（Codex）
+
+在 Studio 点「添加账号」或运行 `agy-byom chatgpt login`，每次在 OpenAI 授权页选择一个个人或 Team 工作区。只要上游提供可区分的工作区 ID，同一成员的多个工作区就能并存；同一 Team 的不同成员也各有一条记录。对同一成员、同一工作区再次登录或执行 `agy-byom chatgpt import-codex`，只更新原记录，保留本地 ID、备注、顺序和启停状态。
+
+运行 `agy-byom chatgpt status`，将目标记录的**完整本地 ID** 赋给下方的 `ID` 变量。`#短标识` 仅供辨认。没有工作区名称时也能通过本地备注区分，最多 64 个字符。
+
+```bash
+agy-byom chatgpt label --account "$ID" --label "研发部"
+# agy-byom chatgpt label --account "$ID" --label ""  # 清空备注
+# agy-byom chatgpt login --account "$ID"             # 仅重新授权这条记录
+```
+
+新记录默认启用并追加到账号池末尾。未固定账号时，轮换或重试可能把对话历史发给其他工作区。`agy-byom chatgpt models --add --sync --account "$ID"` 只固定**当前提供商**的账号。`chatgpt use` 只切换活动账号，不改变固定关系；执行 `chatgpt models --add` 时不传 `--account` 会恢复账号池模式。
+
+**固定账号不等于全局隔离。** 例如，当请求返回 429 时，网关可能回退到固定了另一个 Team 的提供商。如需限制对话去向，请关闭全局回退（`routing.fallbackEnabled: false`），并核对其他提供商和自动路由。仅清空回退顺序并不足够。
+
+若旧记录的成员已知但工作区 ID 缺失，请为该记录重新授权并选择原工作区。已知身份不匹配时会中止更新。若成员未知，请点「添加账号」以完整身份重新登录，不要覆盖旧记录。核对新 ID 和提供商固定关系后，再决定是否移除旧记录。若旧记录已绑定同一工作区但成员未知，新增登录仍可能被拒绝。请检查固定关系，确认旧记录不再使用后才能移除并重试。请勿让新旧网关共用账号库。
+
 ## 出站代理（可选）
 
 在 **BYOM Studio → Advanced → Outbound proxy** 中设置，或在 `config.json` 的 `server` 下添加 `proxyUrl`（例如 `"proxyUrl": "http://proxy.example.net:8080"`）。支持的协议有 `http://`、`https://`、`socks5://` 和 `socks5h://`。Go 对两种 SOCKS 协议的处理相同：都由代理解析目标主机名。
@@ -390,7 +408,7 @@ agy-byom import-config --file config-export.json --mode merge --sync
 | `add-provider` / `detect-local [--add] [--sync]` | 非交互式添加服务商 / 扫描本地运行时（Workers AI 需 `--account-id`；没有预设的推理模型可用 `--reasoning on --efforts low,medium,high --default-effort high`） |
 | `export-config` / `import-config` | 导出脱敏的 JSON/base64；以合并或替换方式导入 |
 | `test-tools --provider <id>` | 按 Antigravity 的工具格式验证 function calling |
-| `chatgpt <login\|status\|models\|use\|logout>` | 管理 ChatGPT OAuth 账号、账号池轮换和模型 |
+| `chatgpt <login\|import-codex\|status\|label\|models\|pool\|use\|logout>` | 管理 ChatGPT OAuth 账号、账号池轮换和模型 |
 | `env [--shell sh\|bash\|zsh\|fish\|powershell] [--json]` | 为 `agy` 输出环境变量（Bash：`eval "$(agy-byom env --shell bash)"`）。请使用独立终端；命令会将 `GOOGLE_API_KEY` 设为本地占位符，不会清除已有的 `GEMINI_API_KEY`。 |
 | `agy [--model ...]` | 经网关路由的独立 `agy` CLI 会话 |
 | `sync-antigravity [--remove] [--unlock-orchestrator] [--vscode]` | 在 App 2.0、IDE 和 CLI 上应用或移除集成 |
