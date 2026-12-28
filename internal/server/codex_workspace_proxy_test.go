@@ -1,16 +1,28 @@
 package server
 
 import (
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"agy-byom/internal/auth"
 	"agy-byom/internal/config"
+	"agy-byom/internal/telemetry"
 )
 
 func TestCodexWorkspaceProxy(t *testing.T) {
@@ -123,5 +135,281 @@ func TestCodexWorkspaceProxy(t *testing.T) {
 				t.Errorf("missing completed requests: %v", counts)
 			}
 		})
+	}
+}
+
+type syntheticCodexOIDCIssuer struct {
+	srv          *httptest.Server
+	key          *rsa.PrivateKey
+	mu           sync.Mutex
+	workspaceID  string
+	accessToken  string
+	refreshToken string
+}
+
+func newSyntheticCodexOIDCIssuer(t *testing.T) *syntheticCodexOIDCIssuer {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	iss := &syntheticCodexOIDCIssuer{key: key}
+	signJWT := func(claims map[string]any) string {
+		hdr, _ := json.Marshal(map[string]any{"alg": "RS256", "kid": "syn-k1", "typ": "JWT"})
+		pl, _ := json.Marshal(claims)
+		input := base64.RawURLEncoding.EncodeToString(hdr) + "." + base64.RawURLEncoding.EncodeToString(pl)
+		digest := sha256.Sum256([]byte(input))
+		sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+		if err != nil {
+			t.Fatalf("SignPKCS1v15: %v", err)
+		}
+		return input + "." + base64.RawURLEncoding.EncodeToString(sig)
+	}
+	iss.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"issuer":                 iss.srv.URL,
+				"authorization_endpoint": iss.srv.URL + "/authorize",
+				"token_endpoint":         iss.srv.URL + "/oauth/token",
+				"jwks_uri":               iss.srv.URL + "/jwks.json",
+			})
+		case "/jwks.json":
+			eBytes := big.NewInt(int64(key.E)).Bytes()
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"keys": []map[string]any{{
+					"kty": "RSA", "kid": "syn-k1", "alg": "RS256", "use": "sig",
+					"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+					"e": base64.RawURLEncoding.EncodeToString(eBytes),
+				}},
+			})
+		case "/oauth/token":
+			_ = r.ParseForm()
+			iss.mu.Lock()
+			ws, at, rt := iss.workspaceID, iss.accessToken, iss.refreshToken
+			iss.mu.Unlock()
+			now := time.Now().Unix()
+			idTok := signJWT(map[string]any{
+				"iss": iss.srv.URL, "aud": auth.CodexOAuthClientID, "sub": "same-member",
+				"email": "member@example.com", "name": "Synthetic Member",
+				"iat": now, "exp": now + 3600,
+				"https://api.openai.com/auth": map[string]any{
+					"chatgpt_account_id": ws,
+					"chatgpt_plan_type":  "team",
+				},
+			})
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token":  at,
+				"refresh_token": rt,
+				"id_token":      idTok,
+				"token_type":    "Bearer",
+				"expires_in":    3600,
+				"scope":         "openid profile email offline_access",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(iss.srv.Close)
+	return iss
+}
+
+// TestCodexWorkspaceReauthPreservesOtherWorkspaceIdentityAndPins verifies with
+// synthetic fixtures that reauthorizing one Codex workspace (and rejecting a
+// mismatched workspace grant) leaves the other workspace's saved identity,
+// credentials, label, and pinned provider routing completely unchanged.
+func TestCodexWorkspaceReauthPreservesOtherWorkspaceIdentityAndPins(t *testing.T) {
+	issuer := newSyntheticCodexOIDCIssuer(t)
+	var capture codexCapture
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capture.record(r)
+		codexSSE(w, "ok")
+	}))
+	defer backend.Close()
+
+	dir := t.TempDir()
+	store, err := config.NewStore(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	srv := New(store, telemetry.NewStore(filepath.Join(dir, "data")))
+	srv.siwc.SetIssuerForTest(issuer.srv.URL)
+	srv.siwc.SetHTTPClientForTest(issuer.srv.Client())
+	srv.siwc.SetCodexBaseURLForTest(backend.URL)
+	srv.siwc.SetCodexCallbackAddrForTest("127.0.0.1:0")
+
+	cbClient := &http.Client{Timeout: 5 * time.Second}
+	signIn := func(ws, at, rt, target string) (auth.AccountSummary, url.Values, int, string, error) {
+		issuer.mu.Lock()
+		issuer.workspaceID, issuer.accessToken, issuer.refreshToken = ws, at, rt
+		issuer.mu.Unlock()
+		var authQuery url.Values
+		var cbStatus int
+		var cbBody string
+		var cbErr error
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		acc, err := srv.siwc.StartSignInWithMode(ctx, target, false, auth.AuthModeCodex, func(raw string) error {
+			u, err := url.Parse(raw)
+			if err != nil {
+				cbErr = err
+				cancel()
+				return err
+			}
+			authQuery = u.Query()
+			cbURL, err := url.Parse(authQuery.Get("redirect_uri"))
+			if err != nil {
+				cbErr = err
+				cancel()
+				return err
+			}
+			q := cbURL.Query()
+			q.Set("code", "syn-code-"+ws)
+			q.Set("state", authQuery.Get("state"))
+			cbURL.RawQuery = q.Encode()
+			resp, err := cbClient.Get(cbURL.String())
+			if err != nil {
+				cbErr = err
+				cancel()
+				return err
+			}
+			rawBody, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			cbStatus = resp.StatusCode
+			cbBody = string(rawBody)
+			return nil
+		})
+		if cbErr != nil {
+			t.Fatalf("simulated OAuth callback request failed: %v", cbErr)
+		}
+		return acc, authQuery, cbStatus, cbBody, err
+	}
+
+	a, _, st, _, err := signIn("team-a", "access-a-1", "refresh-a-1", "")
+	if err != nil || st != http.StatusOK {
+		t.Fatalf("sign in workspace A: status=%d err=%v", st, err)
+	}
+	b, _, st, _, err := signIn("team-b", "access-b-1", "refresh-b-1", "")
+	if err != nil || st != http.StatusOK || b.ID == a.ID {
+		t.Fatalf("sign in workspace B: status=%d id=%q err=%v", st, b.ID, err)
+	}
+	if _, err := srv.siwc.SetWorkspaceLabel(a.ID, "Workspace A"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.siwc.SetWorkspaceLabel(b.ID, "Workspace B"); err != nil {
+		t.Fatal(err)
+	}
+
+	makeProvider := func(id, alias, pin string) config.ProviderConfig {
+		return config.ProviderConfig{
+			ID: id, Name: id, Enabled: true,
+			API: "openai-responses", BaseURL: auth.DefaultCodexBaseURL,
+			AuthType: "chatgpt-oauth", AccountID: pin, Source: "chatgpt",
+			Models: []config.ModelConfig{{
+				ID: "gpt-test", Alias: alias, Name: alias, Enabled: true,
+				Inputs: []string{"text"}, SupportsTools: true,
+				ContextWindow: 272000, MaxTokens: 128000,
+			}},
+		}
+	}
+	cfg := store.Get()
+	cfg.Providers = []config.ProviderConfig{
+		makeProvider("sub-a", "model-a", a.ID),
+		makeProvider("sub-b", "model-b", b.ID),
+	}
+	cfg.Routing.FallbackEnabled = false
+	cfg.Guardrails.MaxRetries = 0
+	if err := store.Save(cfg); err != nil {
+		t.Fatalf("save pinned providers: %v", err)
+	}
+
+	// Verify initial pinned routing before reauthorization.
+	if rec := postGenerate(t, srv, "model-a", "generateContent"); rec.Code != http.StatusOK || rec.Header().Get("X-BYOM-Account") != a.ID {
+		t.Fatalf("initial model-a: code=%d acct=%q", rec.Code, rec.Header().Get("X-BYOM-Account"))
+	}
+	if rec := postGenerate(t, srv, "model-b", "generateContent"); rec.Code != http.StatusOK || rec.Header().Get("X-BYOM-Account") != b.ID {
+		t.Fatalf("initial model-b: code=%d acct=%q", rec.Code, rec.Header().Get("X-BYOM-Account"))
+	}
+
+	// Targeted reauthorization of workspace A rotates only A's credentials.
+	updated, authQuery, cbStatus, cbBody, err := signIn("team-a", "access-a-2", "refresh-a-2", a.ID)
+	if err != nil || updated.ID != a.ID || !updated.UpdatedExisting || updated.WorkspaceLabel != "Workspace A" {
+		t.Fatalf("reauth A: %+v err=%v", updated, err)
+	}
+	if authQuery.Get("allowed_workspace_id") != "team-a" || authQuery.Get("current_workspace_id") != "team-a" {
+		t.Fatalf("targeted reauth missing workspace params: %v", authQuery)
+	}
+	if cbStatus != http.StatusOK || !strings.Contains(cbBody, "Authorization complete") {
+		t.Fatalf("reauth A callback: status=%d body=%s", cbStatus, cbBody)
+	}
+
+	// A mismatched targeted reauthorization of A returning team-b must fail and
+	// leave both accounts and pins untouched.
+	if _, _, cbStatus, cbBody, err = signIn("team-b", "wrong-token", "wrong-rt", a.ID); err == nil {
+		t.Fatal("mismatched reauth unexpectedly succeeded")
+	}
+	if cbStatus != http.StatusBadRequest || !strings.Contains(cbBody, "Authorization failed") {
+		t.Fatalf("mismatched callback: status=%d body=%s", cbStatus, cbBody)
+	}
+
+	// Re-read config.json and chatgpt-accounts.json from disk to confirm pins
+	// and workspace B's saved identity/credentials did not change.
+	reloaded, err := config.NewStore(store.Path())
+	if err != nil {
+		t.Fatalf("reload config: %v", err)
+	}
+	reloadedCfg := reloaded.Get()
+	if len(reloadedCfg.Providers) != 2 || reloadedCfg.Providers[0].AccountID != a.ID || reloadedCfg.Providers[1].AccountID != b.ID {
+		t.Fatalf("provider pins changed after reauth: %+v", reloadedCfg.Providers)
+	}
+
+	rawAccounts, err := os.ReadFile(auth.DefaultChatGPTAccountsPath(dir))
+	if err != nil {
+		t.Fatalf("read accounts store: %v", err)
+	}
+	var persisted struct {
+		Accounts []auth.Account `json:"accounts"`
+	}
+	if err := json.Unmarshal(rawAccounts, &persisted); err != nil {
+		t.Fatalf("unmarshal accounts: %v", err)
+	}
+	if len(persisted.Accounts) != 2 {
+		t.Fatalf("expected 2 accounts, got %d", len(persisted.Accounts))
+	}
+	gotA, gotB := persisted.Accounts[0], persisted.Accounts[1]
+	if gotA.ID != a.ID || gotA.ChatGPTAccountID != "team-a" || gotA.AccessToken != "access-a-2" || gotA.RefreshToken != "refresh-a-2" || gotA.WorkspaceLabel != "Workspace A" {
+		t.Fatalf("unexpected workspace A after reauth: %+v", gotA)
+	}
+	if gotB.ID != b.ID || gotB.Subject != "same-member" || gotB.ChatGPTAccountID != "team-b" ||
+		gotB.AccessToken != "access-b-1" || gotB.RefreshToken != "refresh-b-1" ||
+		gotB.WorkspaceLabel != "Workspace B" || gotB.Priority != b.Priority || gotB.Active != b.Active || gotB.Disabled {
+		t.Fatalf("workspace B changed after reauthorizing A: %+v", gotB)
+	}
+
+	// Verify pinned proxy requests after reauthorization: A uses rotated token,
+	// B continues using its untouched identity and credentials.
+	if rec := postGenerate(t, srv, "model-a", "generateContent"); rec.Code != http.StatusOK || rec.Header().Get("X-BYOM-Account") != a.ID {
+		t.Fatalf("post-reauth model-a: code=%d acct=%q", rec.Code, rec.Header().Get("X-BYOM-Account"))
+	}
+	if rec := postGenerate(t, srv, "model-b", "generateContent"); rec.Code != http.StatusOK || rec.Header().Get("X-BYOM-Account") != b.ID {
+		t.Fatalf("post-reauth model-b: code=%d acct=%q", rec.Code, rec.Header().Get("X-BYOM-Account"))
+	}
+
+	capture.mu.Lock()
+	defer capture.mu.Unlock()
+	if len(capture.headers) != 4 {
+		t.Fatalf("expected 4 upstream proxy calls, got %d", len(capture.headers))
+	}
+	wantCalls := []struct{ token, ws string }{
+		{"access-a-1", "team-a"},
+		{"access-b-1", "team-b"},
+		{"access-a-2", "team-a"},
+		{"access-b-1", "team-b"},
+	}
+	for i, want := range wantCalls {
+		h := capture.headers[i]
+		if h.Get("Authorization") != "Bearer "+want.token || h.Get("ChatGPT-Account-ID") != want.ws {
+			t.Errorf("proxy call %d: auth=%q ws=%q, want Bearer %s / %s", i, h.Get("Authorization"), h.Get("ChatGPT-Account-ID"), want.token, want.ws)
+		}
 	}
 }

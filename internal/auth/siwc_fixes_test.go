@@ -152,6 +152,7 @@ func TestTwoManagersConcurrentAddNoLostUpdate(t *testing.T) {
 			defer wg.Done()
 			a := baseAccount(now)
 			a.ID = fmt.Sprintf("cli-%d", i)
+			a.RefreshToken = "rt-" + a.ID
 			a.Active = false
 			if _, err := m1.ImportCodexAuthFile(writeCodexAuth(t, a)); err != nil {
 				t.Errorf("m1 import %d: %v", i, err)
@@ -161,6 +162,7 @@ func TestTwoManagersConcurrentAddNoLostUpdate(t *testing.T) {
 			defer wg.Done()
 			a := baseAccount(now)
 			a.ID = fmt.Sprintf("gw-%d", i)
+			a.RefreshToken = "rt-" + a.ID
 			a.Active = false
 			if _, err := m2.ImportCodexAuthFile(writeCodexAuth(t, a)); err != nil {
 				t.Errorf("m2 import %d: %v", i, err)

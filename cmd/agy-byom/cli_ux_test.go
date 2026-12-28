@@ -403,7 +403,7 @@ func TestChatGPTWorkspaceCLI(t *testing.T) {
 		t.Helper()
 		claims := `{"sub":"private-member","email":"u@example.org","https://api.openai.com/auth":{"chatgpt_plan_type":"team","chatgpt_account_id":"private-workspace-` + workspace + `"}}`
 		token := "fake-token." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".sig"
-		if err := os.WriteFile(path, []byte(`{"access_token":"`+token+`","refresh_token":"refresh-secret"}`), 0600); err != nil {
+		if err := os.WriteFile(path, []byte(`{"access_token":"`+token+`","refresh_token":"refresh-secret-`+workspace+`"}`), 0600); err != nil {
 			t.Fatal(err)
 		}
 		out := run("import-codex", "--file", path, "--json")

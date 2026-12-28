@@ -91,21 +91,26 @@ func newCodexTestIssuer(t *testing.T) *codexTestIssuer {
 				f.exchangeForm = r.Form
 				// Account id / plan live in the ID token here (9router shape);
 				// the access token carries only sub + exp.
+				ws := firstNonEmpty(f.workspaceID, "acct_id_token")
 				idTok := f.signJWT(map[string]any{
 					"iss": f.srv.URL, "sub": "codex-user-1", "aud": CodexOAuthClientID,
 					"email": "free@example.com", "name": "Free User",
 					"iat": now, "exp": now + 3600,
 					"https://api.openai.com/auth": map[string]any{
-						"chatgpt_account_id":   firstNonEmpty(f.workspaceID, "acct_id_token"),
+						"chatgpt_account_id":   ws,
 						"chatgpt_account_name": "Test Workspace",
 						"chatgpt_plan_type":    "free",
 					},
 				})
 				accessToken := unsignedJWT(map[string]any{
-					"sub": "codex-user-1", "exp": now + 3600,
+					"sub": "codex-user-1", "exp": now + 3600, "jti": ws,
 				})
+				refreshToken := "rt_codex_1"
+				if f.workspaceID != "" {
+					refreshToken = "rt_codex_" + f.workspaceID
+				}
 				_ = json.NewEncoder(w).Encode(map[string]any{
-					"access_token": accessToken, "refresh_token": "rt_codex_1",
+					"access_token": accessToken, "refresh_token": refreshToken,
 					"id_token": idTok, "token_type": "Bearer", "expires_in": 3600,
 				})
 			case "refresh_token":

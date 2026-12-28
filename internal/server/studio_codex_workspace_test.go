@@ -15,15 +15,28 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert').strict;
 const html = fs.readFileSync(process.argv[1], 'utf8');
 const source = html.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/\binit\(\);\s*$/, '');
 const elements = {}, calls = [], messages = [];
-const el = (key) => elements[key] ||= {
-  listeners: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} },
-  addEventListener(k, f) { this.listeners[k] = f; },
-  removeEventListener(k) { delete this.listeners[k]; },
-  setAttribute() {}, removeAttribute() {}, remove() {}, after() {},
-  focus() { doc.activeElement = this; },
-  setCustomValidity(s) { this.error = s; }, reportValidity() { return !this.error; },
-  querySelectorAll: () => [],
-};
+const el = (key) => elements[key] ||= (() => {
+  const classes = new Set(['hidden']);
+  return {
+    listeners: {}, dataset: {},
+    classList: {
+      add(c) { classes.add(c); },
+      remove(c) { classes.delete(c); },
+      toggle(c, force) {
+        if (force === undefined) { if (classes.has(c)) classes.delete(c); else classes.add(c); }
+        else if (force) classes.add(c);
+        else classes.delete(c);
+      },
+      contains(c) { return classes.has(c); },
+    },
+    addEventListener(k, f) { this.listeners[k] = f; },
+    removeEventListener(k) { delete this.listeners[k]; },
+    setAttribute() {}, removeAttribute() {}, remove() {}, after() {},
+    focus() { doc.activeElement = this; },
+    setCustomValidity(s) { this.error = s; }, reportValidity() { return !this.error; },
+    querySelectorAll: () => [],
+  };
+})();
 const doc = { querySelector: el, querySelectorAll: () => [], createElement: () => el(Symbol()), addEventListener() {}, removeEventListener() {} };
 const member = { email: 'user@example.test', authMode: 'codex', planType: 'Team', status: 'connected' };
 const a = { ...member, id: 'chatgpt-codex-local-A', workspaceLabel: 'A<"&>', workspaceName: 'Ignored', workspaceTag: '5F1A03' };
@@ -37,15 +50,17 @@ el('#chatgpt-accounts').querySelectorAll = selector => rows.map(row => {
   btn.dataset.id = row.id;
   return btn;
 });
-let conflict = false, status;
+let conflict = false, status, cancelResult = true;
 const sidecar = { fetch: async (path, opts) => {
   calls.push([path, opts.method, opts.body && JSON.parse(opts.body)]);
   let data = { ok: true }, code = 200;
   if (path === '/api/chatgpt/signin') {
-    if (conflict) { code = 409; data = { conflict: true, status }; }
+    if (conflict) { code = 409; data = { conflict: true, status: { status: 'pending', startedAt: 'other-flow' } }; }
     else data.status = { startedAt: 'ours' };
   } else if (path === '/api/chatgpt/signin/status') data.status = status;
-  else if (path === '/api/chatgpt/models') data.models = [{ id: 'b-only' }];
+  else if (path === '/api/chatgpt/cancel') data.cancelled = cancelResult;
+  else if (path === '/api/chatgpt/models') data.models = [{ id: 'b-only', maxTokens: 64000 }];
+  else if (path === '/api/models') data.models = [{ id: 'discovered-b' }];
   else if (path === '/api/chatgpt/import-codex') data.account = status.account;
   return { status: code, ok: code === 200, json: async () => data };
 } };
@@ -127,28 +142,72 @@ async function run() {
   pending = button('.cgpt-reauth', legacy).onclick();
   assert.equal(el('#confirm-msg').textContent, t('account.workspace_bind', { name: chatGPTAccountName(legacy) }));
   cancel(); await pending;
-  for (const failure of ['conflict', 'different flow', 'different account']) {
+  for (const failure of ['conflict', 'different flow', 'different account', 'workspace mismatch']) {
     calls.length = 0;
     conflict = failure === 'conflict';
-    status.startedAt = failure === 'different flow' ? 'theirs' : 'ours';
-    status.account = failure === 'different account' ? b : a;
+    status = failure === 'workspace mismatch'
+      ? { status: 'error', startedAt: 'ours', error: 'ChatGPT member or workspace does not match the selected account' }
+      : { status: 'success', startedAt: failure === 'different flow' ? 'theirs' : 'ours', account: failure === 'different account' ? b : a };
     pending = button('.cgpt-reauth', a).onclick(); confirm(); await pending;
     assert.equal(messages.pop()[1], 'err');
     assert.equal(calls.length, conflict ? 1 : 2, 'do not poll an existing flow on conflict');
+    assert.equal(el('#chatgpt-signin-error').classList.contains('hidden'), false, 'persistent error banner shown on ' + failure);
+    assert.equal(el('#btn-chatgpt-error-cancel').classList.contains('hidden'), !conflict, 'cancel button only on 409 conflict');
+    if (conflict) {
+      cancelResult = false;
+      const beforeToasts = messages.length;
+      await el('#btn-chatgpt-error-cancel').onclick();
+      assert.deepEqual(calls.pop(), ['/api/chatgpt/cancel', 'POST', { startedAt: 'other-flow' }]);
+      assert.equal(messages.length, beforeToasts, 'cancelled:false must not toast false cancellation');
+      assert.equal(el('#chatgpt-signin-error').classList.contains('hidden'), true);
+      cancelResult = true;
+      pending = button('.cgpt-reauth', a).onclick(); confirm(); await pending;
+      await el('#btn-chatgpt-error-cancel').onclick();
+      assert.deepEqual(calls.pop(), ['/api/chatgpt/cancel', 'POST', { startedAt: 'other-flow' }]);
+      assert.equal(messages.pop()[0], t('account.chatgpt_cancelled'));
+      assert.equal(el('#chatgpt-signin-error').classList.contains('hidden'), true);
+    } else if (failure === 'workspace mismatch') {
+      assert.ok(el('#chatgpt-signin-error-msg').textContent.includes('does not match'));
+      el('#btn-chatgpt-error-dismiss').onclick();
+      assert.equal(el('#chatgpt-signin-error').classList.contains('hidden'), true);
+    }
   }
+  status = { status: 'success', startedAt: 'ours', account: b };
+  el('#chatgpt-signin-error').classList.remove('hidden');
   calls.length = 0;
   el('#chatgpt-auth-mode').value = 'codex';
   await el('#btn-chatgpt-signin').onclick();
   assert.deepEqual(calls.shift(), ['/api/chatgpt/signin', 'POST', { mode: 'codex' }]);
+  assert.equal(el('#chatgpt-signin-error').classList.contains('hidden'), true, 'successful sign-in clears persistent error banner');
   assert.equal(messages.pop()[0], t('account.workspace_added', { name: nameB }));
   const fetchModels = el('#btn-chatgpt-models');
-  state.config.providers[0].id = 'chatgpt-sub';
+  state.config.providers[0] = {
+    id: 'chatgpt-sub', auth: 'chatgpt-oauth', api: 'openai-responses', baseUrl: 'https://chatgpt.com/backend-api/codex',
+    accountId: b.id, enabled: false, fastMode: true, customHeaders: { 'X-Keep': '1' },
+    models: [{ id: 'b-only', alias: 'custom-b', hidden: true, preserveReasoning: true }],
+  };
   pending = fetchModels.onclick({ currentTarget: fetchModels });
   state.config.providers[0].accountId = a.id;
   await pending;
-  assert.equal(state.config.providers[0].models.length, 0);
+  assert.equal(state.config.providers[0].models.length, 1);
   assert.equal(state.config.providers[0].accountId, a.id);
   assert.deepEqual(calls.pop(), ['/api/chatgpt/models', 'POST', { accountId: b.id }]);
+  // Stable pinned refresh preserves fastMode, enabled, customHeaders, model hidden flag, and pinned toast.
+  state.config.providers[0].accountId = b.id;
+  await fetchModels.onclick({ currentTarget: fetchModels });
+  const refreshedProv = state.config.providers[0];
+  assert.equal(refreshedProv.fastMode, true);
+  assert.equal(refreshedProv.enabled, false);
+  assert.equal(refreshedProv.customHeaders['X-Keep'], '1');
+  assert.equal(refreshedProv.models[0].hidden, true);
+  assert.equal(refreshedProv.models[0].preserveReasoning, true);
+  assert.equal(messages.pop()[0], t('account.chatgpt_models_fetched_pinned', { count: 1, name: chatGPTAccountName(b) }));
+  // Provider card model discovery discards late responses if accountId changes mid-flight.
+  const cardBtn = el('#card-fetch-btn');
+  pending = ctx.fetchModelsForProvider(0, cardBtn);
+  state.config.providers[0].accountId = a.id;
+  await pending;
+  assert.equal(state.discovered['chatgpt-sub'], undefined);
   const importer = el('#btn-chatgpt-import-codex');
   status.account = { ...b, updatedExisting: true };
   await importer.onclick({ currentTarget: importer });

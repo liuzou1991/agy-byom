@@ -1288,11 +1288,16 @@ func cmdChatGPT(args []string) (err error) {
 				if len(inputs) == 0 {
 					inputs = config.DefaultInputs()
 				}
+				maxTok := m.MaxTokens
+				if maxTok <= 0 {
+					maxTok = 128000
+				}
+				defaultMaxOut := min(maxTok, 16384)
 				models = append(models, config.ModelConfig{
 					ID: m.ID, Alias: config.SanitizeModelAlias(m.ID), Name: m.Name, Enabled: true,
 					Inputs: inputs, Reasoning: m.Reasoning,
 					Thinking:      config.ThinkingConfig{Mode: "anthropic-adaptive", Efforts: efforts, DefaultLevel: defaultLevel},
-					ContextWindow: ctxWindow, MaxTokens: 128000, DefaultMaxOut: 16384, SupportsTools: true,
+					ContextWindow: ctxWindow, MaxTokens: maxTok, DefaultMaxOut: defaultMaxOut, SupportsTools: true,
 				})
 			}
 			// A refresh must not undo the user's curation: keep enabled/alias/
@@ -1312,8 +1317,14 @@ func cmdChatGPT(args []string) (err error) {
 				AuthType: "chatgpt-oauth", AccountID: pinnedAccount, Source: "chatgpt", Models: models,
 			}
 			if existing != nil {
-				prov.Name = existing.Name
-				prov.CustomHeaders = existing.CustomHeaders
+				prov = *existing
+				prov.ID = "chatgpt-sub"
+				prov.API = "openai-responses"
+				prov.BaseURL = baseURL
+				prov.AuthType = "chatgpt-oauth"
+				prov.AccountID = pinnedAccount
+				prov.Source = "chatgpt"
+				prov.Models = models
 			}
 			if existing != nil {
 				*existing = prov

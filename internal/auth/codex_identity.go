@@ -17,6 +17,7 @@ var (
 	errWorkspaceMismatch  = errors.New("ChatGPT member or workspace does not match the selected account; sign in to the original workspace")
 	errWorkspaceAmbiguous = errors.New("cannot uniquely identify the ChatGPT workspace; reauthorize the matching account instead of replacing another login")
 	errMemberUnknown      = errors.New("cannot verify the original Codex member; sign in without selecting an account to add a separate login. If blocked, check pins and remove the old login only after confirming it is unused")
+	errDuplicateWorkspace = errors.New("refreshed Codex grant matches another saved workspace; check account pins and remove the duplicate login")
 )
 
 // Only explicit account IDs describe the selected workspace. In particular,
@@ -39,9 +40,11 @@ func codexWorkspaceID(access, idToken openAIJWTClaims, explicit ...string) (stri
 }
 
 func codexRowID(a Account) (string, error) {
-	// Legacy imports may lack sub. Give them an opaque local handle rather
-	// than turning a bearer token, email or workspace alone into a user key.
-	if a.Subject == "" {
+	// Only complete (member, workspace) pairs get a deterministic local ID.
+	// Any incomplete grant (missing sub or missing workspace ID) gets an opaque
+	// random handle so deleting a pinned row and later re-importing another
+	// incomplete grant for the same member can never silently reactivate the old pin.
+	if a.Subject == "" || a.ChatGPTAccountID == "" {
 		id, err := randomBase64URL(16)
 		if err != nil {
 			return "", err
@@ -56,6 +59,11 @@ func unidentifiedCodexGrant(a Account) bool {
 	return normalizeAuthMode(a.AuthMode) == AuthModeCodex && a.Subject == "" && a.ChatGPTAccountID == ""
 }
 
+func sharedCodexCredentials(a, b Account) bool {
+	return (a.RefreshToken != "" && a.RefreshToken == b.RefreshToken) ||
+		(a.AccessToken != "" && a.AccessToken == b.AccessToken)
+}
+
 // Resolve before mutating any row. A directed reauthorization may fill in a
 // legacy row's missing workspace, but cannot move a known binding to another
 // team or silently fall back to creating a row after concurrent removal.
@@ -63,6 +71,37 @@ func resolveLoginRow(rows []Account, in Account, target string) (int, error) {
 	ambiguous := errWorkspaceAmbiguous
 	if target != "" && in.AuthMode == AuthModeCodex {
 		ambiguous = errors.New("cannot safely reauthorize this Codex login; check account pins and remove only confirmed duplicates before signing in again")
+	}
+	if target != "" {
+		// Validate the directed target before scanning earlier rows so picking
+		// another already-saved workspace reports a clear workspace mismatch
+		// rather than an unrelated duplicate-login error.
+		targetIdx := -1
+		for i, row := range rows {
+			if row.ID == target {
+				targetIdx = i
+				break
+			}
+		}
+		if targetIdx < 0 {
+			return -1, errWorkspaceMismatch
+		}
+		row := rows[targetIdx]
+		if normalizeAuthMode(row.AuthMode) != in.AuthMode {
+			return -1, errWorkspaceMismatch
+		}
+		sameMember := in.Subject != "" && in.Subject == row.Subject
+		if in.AuthMode == AuthModeCodex {
+			if row.Subject == "" {
+				return -1, errMemberUnknown
+			}
+			if (in.Subject != "" && !sameMember) ||
+				(row.ChatGPTAccountID != "" && in.ChatGPTAccountID != "" && row.ChatGPTAccountID != in.ChatGPTAccountID) {
+				return -1, errWorkspaceMismatch
+			}
+		} else if !sameMember {
+			return -1, errWorkspaceMismatch
+		}
 	}
 	match := -1
 	for i, row := range rows {
@@ -81,8 +120,7 @@ func resolveLoginRow(rows []Account, in Account, target string) (int, error) {
 			// An unidentified grant cannot claim a new member/workspace pair.
 			// Shared credentials are not independent, even if metadata changed.
 			if unidentifiedCodexGrant(row) && in.Subject != "" {
-				if in.ChatGPTAccountID == "" || (in.AccessToken != "" && in.AccessToken == row.AccessToken) ||
-					(in.RefreshToken != "" && in.RefreshToken == row.RefreshToken) {
+				if in.ChatGPTAccountID == "" || sharedCodexCredentials(row, in) {
 					return -1, errMemberUnknown
 				}
 				continue
@@ -92,12 +130,23 @@ func resolveLoginRow(rows []Account, in Account, target string) (int, error) {
 				if directed {
 					return -1, errWorkspaceMismatch
 				}
+				// Distinct Codex accounts must never share the same refresh or
+				// access token; doing so breaks per-account refresh locking and revocation.
+				if sharedCodexCredentials(row, in) {
+					return -1, errWorkspaceAmbiguous
+				}
 				continue
 			}
 			if !sameMember || row.ChatGPTAccountID == "" || in.ChatGPTAccountID == "" {
-				// Exact re-import of a partial grant is safe, as is an explicit
-				// same-subject rebind of an old row without a workspace ID.
-				sameGrant := in.AccessToken != "" && in.AccessToken == row.AccessToken && row.ChatGPTAccountID == in.ChatGPTAccountID
+				// Partial-identity re-import is allowed only when strictly
+				// idempotent (same subject, workspace, access token and refresh
+				// token) so unverified import metadata cannot bind an unknown
+				// member or drop/replace an existing refresh token.
+				sameGrant := in.AccessToken != "" &&
+					in.AccessToken == row.AccessToken &&
+					row.Subject == in.Subject &&
+					row.ChatGPTAccountID == in.ChatGPTAccountID &&
+					row.RefreshToken == in.RefreshToken
 				if !sameGrant && !(directed && sameMember && row.ChatGPTAccountID == "" && in.ChatGPTAccountID != "") {
 					if row.Subject == "" {
 						return -1, errMemberUnknown
@@ -132,6 +181,9 @@ func (m *SIWCManager) saveLogin(ctx context.Context, in Account, target string) 
 	defer release()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return AccountSummary{}, err
+	}
 	doc, err := m.readStoreLocked()
 	if err != nil {
 		return AccountSummary{}, err
@@ -175,12 +227,34 @@ func (m *SIWCManager) saveLogin(ctx context.Context, in Account, target string) 
 	if err := m.writeStoreLocked(doc); err != nil {
 		return AccountSummary{}, err
 	}
+	if i >= 0 && in.Status == "connected" && in.AccessToken != "" {
+		m.clearAuthFailureCooldown(in.ID)
+	}
 	if unmatched {
 		log.Print("[codex] Added a separate login. An old login with unknown member and workspace was left unchanged; check for duplicates and review account pins.")
 	}
 	out := m.summarizeWithPool(in)
 	out.UpdatedExisting = i >= 0
 	return out, nil
+}
+
+// clearAuthFailureCooldown clears cooldowns caused by prior 401/403 auth
+// failures after fresh credentials are saved, while preserving 429 rate-limit
+// cooldowns so re-login cannot bypass upstream quota backoff.
+func (m *SIWCManager) clearAuthFailureCooldown(accountID string) {
+	m.poolMu.Lock()
+	defer m.poolMu.Unlock()
+	st, ok := m.poolState[accountID]
+	if !ok {
+		return
+	}
+	if st.LastErrorCode != 401 && st.LastErrorCode != 403 {
+		return
+	}
+	clear(st.ModelLocks)
+	st.BackoffLevel = 0
+	st.LastError = ""
+	st.LastErrorCode = 0
 }
 
 // SetWorkspaceLabel changes only the local display name. An empty label clears it.

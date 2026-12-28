@@ -57,3 +57,71 @@ func TestCodexWorkspaceLabelAPI(t *testing.T) {
 		}
 	}
 }
+
+func TestChatGPTSignInCancelAndPoolOverrideValidation(t *testing.T) {
+	srv := newCodexTestServer(t, newFakeSIWCIssuer(t), "http://localhost.invalid")
+	for _, body := range []string{
+		`{"mode":"codex","accountId":null}`,
+		`{"mode":"codex","accountId":"   "}`,
+		`{"mode":"codex","account_id":"chatgpt-codex-t1"}`,
+		`{"mode":"invalid-mode"}`,
+		`{"mode":"codex"}{"extra":true}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/chatgpt/signin", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("signin %s: got %d, want 400 (%s)", body, w.Code, w.Body.String())
+		}
+	}
+
+	// Start a valid flow, reject cancel with a mismatched startedAt, then cancel with matching startedAt.
+	startReq := httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/chatgpt/signin", strings.NewReader(`{"mode":"codex"}`))
+	startReq.Header.Set("Content-Type", "application/json")
+	startRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(startRec, startReq)
+	if startRec.Code != http.StatusAccepted {
+		t.Fatalf("start signin: %d %s", startRec.Code, startRec.Body.String())
+	}
+	var started struct {
+		Status struct {
+			StartedAt string `json:"startedAt"`
+		} `json:"status"`
+	}
+	if err := json.Unmarshal(startRec.Body.Bytes(), &started); err != nil || started.Status.StartedAt == "" {
+		t.Fatalf("unexpected start response: %s", startRec.Body.String())
+	}
+
+	mismatchReq := httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/chatgpt/cancel", strings.NewReader(`{"startedAt":"2020-01-01T00:00:00Z"}`))
+	mismatchReq.Header.Set("Content-Type", "application/json")
+	mismatchRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(mismatchRec, mismatchReq)
+	var cancelResp struct {
+		Cancelled bool `json:"cancelled"`
+	}
+	if err := json.Unmarshal(mismatchRec.Body.Bytes(), &cancelResp); err != nil || cancelResp.Cancelled {
+		t.Fatalf("mismatched cancel should not cancel active flow: %s", mismatchRec.Body.String())
+	}
+
+	matchReq := httptest.NewRequest(http.MethodPost, "http://localhost/api/v1/chatgpt/cancel", strings.NewReader(`{"startedAt":"`+started.Status.StartedAt+`"}`))
+	matchReq.Header.Set("Content-Type", "application/json")
+	matchRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(matchRec, matchReq)
+	if err := json.Unmarshal(matchRec.Body.Bytes(), &cancelResp); err != nil || !cancelResp.Cancelled {
+		t.Fatalf("matching cancel should cancel active flow: %s", matchRec.Body.String())
+	}
+
+	// Explicit empty accountId in providerActionReq must override a saved ChatGPT pin to pool mode.
+	var actionReq providerActionReq
+	if err := json.Unmarshal([]byte(`{"providerId":"chatgpt-sub","auth":"chatgpt-oauth","accountId":""}`), &actionReq); err != nil {
+		t.Fatal(err)
+	}
+	prov, _, err := resolveActionProvider(srv.store.Get(), actionReq)
+	if err != nil {
+		t.Fatalf("resolveActionProvider: %v", err)
+	}
+	if prov.AccountID != "" {
+		t.Fatalf("explicit empty accountId reverted to saved pin %q", prov.AccountID)
+	}
+}

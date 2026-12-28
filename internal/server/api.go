@@ -519,6 +519,23 @@ type providerActionReq struct {
 	APIKey        string            `json:"apiKey"`
 	AccountID     string            `json:"accountId"`
 	CustomHeaders map[string]string `json:"customHeaders"`
+	accountIDSet  bool
+}
+
+func (r *providerActionReq) UnmarshalJSON(data []byte) error {
+	type alias providerActionReq
+	var aux alias
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(data, &raw) == nil {
+		if v, ok := raw["accountId"]; ok && string(bytes.TrimSpace(v)) != "null" {
+			aux.accountIDSet = true
+		}
+	}
+	*r = providerActionReq(aux)
+	return nil
 }
 
 func resolveActionProvider(cfg config.Config, req providerActionReq) (config.ProviderConfig, string, error) {
@@ -584,7 +601,7 @@ func resolveActionProvider(cfg config.Config, req providerActionReq) (config.Pro
 	}
 
 	accountID := strings.TrimSpace(req.AccountID)
-	if accountID == "" && saved != nil {
+	if accountID == "" && saved != nil && !(req.accountIDSet && authType == "chatgpt-oauth") {
 		accountID = saved.AccountID
 	}
 
@@ -1947,12 +1964,43 @@ func (s *Server) handleChatGPTPool(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pool": pool})
 }
 
+func decodeStrictJSONObject(r *http.Request, maxBytes int64, dst any, allowEmpty bool) (map[string]json.RawMessage, error) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(body)) > maxBytes {
+		return nil, errors.New("request body too large")
+	}
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		if allowEmpty {
+			return nil, nil
+		}
+		return nil, io.EOF
+	}
+	var rawMap map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &rawMap); err != nil || rawMap == nil {
+		return nil, errors.New("request body must be a JSON object")
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return nil, err
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return nil, errors.New("trailing data in JSON body")
+	}
+	return rawMap, nil
+}
+
 func (s *Server) handleChatGPTLabel(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		AccountID string  `json:"accountId"`
 		Label     *string `json:"label"` // Only an explicit empty string clears a label.
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&body); err != nil || strings.TrimSpace(body.AccountID) == "" || body.Label == nil {
+	if _, err := decodeStrictJSONObject(r, 16*1024, &body, false); err != nil || strings.TrimSpace(body.AccountID) == "" || body.Label == nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "accountId and label are required"})
 		return
 	}
@@ -2028,20 +2076,34 @@ func (s *Server) handleChatGPTResetCooldown(w http.ResponseWriter, r *http.Reque
 // proxy's 180s timeout while the flow itself allows 10 minutes.
 func (s *Server) handleChatGPTSignIn(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		AccountID string `json:"accountId"`
-		Reconsent bool   `json:"reconsent"`
-		Mode      string `json:"mode"`
+		AccountID *string `json:"accountId"`
+		Reconsent bool    `json:"reconsent"`
+		Mode      string  `json:"mode"`
 	}
-	// Do not turn a malformed targeted reauthorization into an untargeted login.
-	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&body); err != nil && err != io.EOF {
+	// Do not turn a malformed or ambiguous targeted reauthorization into an untargeted login.
+	rawMap, err := decodeStrictJSONObject(r, 16*1024, &body, true)
+	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid ChatGPT sign-in request"})
 		return
 	}
-	mode := strings.ToLower(strings.TrimSpace(body.Mode))
-	if mode == "" {
-		mode = auth.AuthModeCodex
+	var accountID string
+	if _, present := rawMap["accountId"]; present {
+		if body.AccountID == nil || strings.TrimSpace(*body.AccountID) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "accountId must be a non-empty string when provided"})
+			return
+		}
+		accountID = strings.TrimSpace(*body.AccountID)
 	}
-	st, err := s.siwc.BeginSignInWithMode(strings.TrimSpace(body.AccountID), body.Reconsent, mode, nil)
+	mode := strings.ToLower(strings.TrimSpace(body.Mode))
+	switch mode {
+	case "":
+		mode = auth.AuthModeCodex
+	case auth.AuthModeCodex, auth.AuthModeSIWC:
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid ChatGPT OAuth mode; use codex or siwc"})
+		return
+	}
+	st, err := s.siwc.BeginSignInWithMode(accountID, body.Reconsent, mode, nil)
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "conflict": true, "error": err.Error(), "status": s.siwc.SignInStatus()})
 		return
@@ -2072,8 +2134,15 @@ func (s *Server) handleChatGPTSignInStatus(w http.ResponseWriter, _ *http.Reques
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Server) handleChatGPTCancel(w http.ResponseWriter, _ *http.Request) {
-	cancelled := s.siwc.CancelSignIn()
+func (s *Server) handleChatGPTCancel(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		StartedAt string `json:"startedAt"`
+	}
+	if _, err := decodeStrictJSONObject(r, 16*1024, &body, true); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid ChatGPT cancel request"})
+		return
+	}
+	cancelled := s.siwc.CancelSignInIfStartedAt(strings.TrimSpace(body.StartedAt))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": cancelled})
 }
 

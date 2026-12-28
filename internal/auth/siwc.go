@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log"
 	"math/big"
@@ -24,6 +25,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"agy-byom/internal/filelock"
@@ -350,20 +352,36 @@ func (m *SIWCManager) ActiveAccount() (AccountSummary, bool, error) {
 }
 
 func (m *SIWCManager) CancelSignIn() bool {
+	return m.CancelSignInIfStartedAt("")
+}
+
+// CancelSignInIfStartedAt cancels the active sign-in flow. When
+// expectedStartedAt is non-empty, cancellation proceeds only if the active
+// flow's StartedAt matches, preventing a stale 409 banner from cancelling a
+// newer flow started elsewhere.
+func (m *SIWCManager) CancelSignInIfStartedAt(expectedStartedAt string) bool {
 	m.loginMu.Lock()
 	cancel := m.loginCancel
-	if cancel != nil && (m.signInState.Status == "starting" || m.signInState.Status == "pending") {
+	if cancel == nil {
+		m.loginMu.Unlock()
+		return false
+	}
+	if expectedStartedAt != "" {
+		want, err := time.Parse(time.RFC3339Nano, expectedStartedAt)
+		if err != nil || !m.signInState.StartedAt.Equal(want) {
+			m.loginMu.Unlock()
+			return false
+		}
+	}
+	if m.signInState.Status == "starting" || m.signInState.Status == "pending" {
 		// Mark immediately so observers (and test openers) see the cancellation
 		// without waiting for the flow goroutine to unwind.
 		m.signInState.Status = "cancelling"
 		m.signInState.UpdatedAt = m.now().UTC()
 	}
 	m.loginMu.Unlock()
-	if cancel != nil {
-		cancel()
-		return true
-	}
-	return false
+	cancel()
+	return true
 }
 
 func (m *SIWCManager) Activate(id string) ([]AccountSummary, error) {
@@ -539,8 +557,12 @@ func (m *SIWCManager) runSignIn(loginCtx context.Context, existingID string, rec
 		clientID string
 		err      error
 	}
-	cbCh := make(chan cbResult, 1)
-	var once sync.Once
+	type signInOutcome struct {
+		acc AccountSummary
+		err error
+	}
+	doneCh := make(chan signInOutcome, 1)
+	var callbackConsumed atomic.Bool
 	callbackHost := ln.Addr().String()
 	// The Codex CLI registers http://localhost:1455/... so the browser hits
 	// Host "localhost:1455" while we listen on 127.0.0.1:1455: accept both.
@@ -554,6 +576,103 @@ func (m *SIWCManager) runSignIn(loginCtx context.Context, existingID string, rec
 		}
 		h, p, err := net.SplitHostPort(host)
 		return err == nil && p == callbackPort && (h == "localhost" || h == "127.0.0.1" || h == "[::1]")
+	}
+
+	redirectURI := fmt.Sprintf("http://%s/auth/callback", callbackHost)
+	if isCodex && callbackHost == CodexCallbackAddr {
+		redirectURI = CodexRedirectURI
+	}
+
+	completeSignIn := func(ctx context.Context, res cbResult) (AccountSummary, error) {
+		if res.err != nil {
+			return AccountSummary{}, res.err
+		}
+
+		exchangeForm := url.Values{
+			"grant_type":    {"authorization_code"},
+			"code":          {res.code},
+			"client_id":     {res.clientID},
+			"code_verifier": {verifier},
+			"redirect_uri":  {redirectURI},
+		}
+		if !isCodex {
+			exchangeForm.Set("resource", m.resourceURL)
+		}
+		tokData, err := m.exchangeTokens(ctx, exchangeForm)
+		if err != nil {
+			return AccountSummary{}, err
+		}
+
+		// The Codex simplified flow does not send a nonce; PKCE + state protect
+		// the exchange, and the ID token is still fully JWKS-verified.
+		expectedNonce := nonce
+		if isCodex {
+			expectedNonce = ""
+		}
+		subject, email, name, err := m.verifyIDToken(ctx, tokData.IDToken, res.clientID, expectedNonce, m.now())
+		if err != nil {
+			if !isCodex || tokData.IDToken != "" {
+				return AccountSummary{}, err
+			}
+			// Codex responses may omit id_token: fall back to access-token claims
+			// (metadata only; the token came from the verified TLS token endpoint).
+			claims := extractOpenAIJWTClaims(tokData.AccessToken)
+			if claims.Subject == "" {
+				return AccountSummary{}, err
+			}
+			subject, email, name = claims.Subject, claims.Email, claims.Name
+		}
+		if existing != nil && existing.Subject != "" && existing.Subject != subject {
+			return AccountSummary{}, errors.New("signed-in ChatGPT account does not match the existing row")
+		}
+
+		scopes := strings.Fields(tokData.Scope)
+		sharing := slices.Contains(scopes, SIWCSharingScope)
+		nowMs := m.now().UnixMilli()
+
+		acc := Account{
+			ID:                "chatgpt-" + subjectHash(subject)[:10],
+			Email:             email,
+			Name:              name,
+			Subject:           subject,
+			ClientID:          res.clientID,
+			HostID:            hostID,
+			AuthMode:          mode,
+			Status:            "connected",
+			Scopes:            scopes,
+			SharingEnabled:    sharing,
+			AccessToken:       tokData.AccessToken,
+			RefreshToken:      tokData.RefreshToken,
+			ExpiresAt:         nowMs + int64(tokData.ExpiresIn)*1000,
+			EarliestRefreshAt: int64(tokData.EarliestRefreshAt),
+			UpdatedAt:         m.now().UTC(),
+		}
+		if isCodex {
+			// Both token shapes occur in Codex OAuth. Never choose between
+			// disagreeing workspace IDs, even if the member is the same.
+			claims := extractOpenAIJWTClaims(tokData.AccessToken)
+			idClaims := extractOpenAIJWTClaims(tokData.IDToken)
+			acc.ChatGPTAccountID, err = codexWorkspaceID(claims, idClaims)
+			if err != nil {
+				return AccountSummary{}, err
+			}
+			acc.WorkspaceName = verifiedWorkspaceName(idClaims)
+			acc.PlanType = firstNonEmpty(claims.PlanType, idClaims.PlanType)
+			acc.Email = firstNonEmpty(acc.Email, claims.Email, idClaims.Email)
+			acc.Name = firstNonEmpty(acc.Name, claims.Name, idClaims.Name)
+			acc.SharingEnabled = true // Codex backend uses the subscription directly
+			if len(acc.Scopes) == 0 {
+				acc.Scopes = []string{"openid", "profile", "email", "offline_access"}
+			}
+			exp := claims.ExpUnix
+			if exp == 0 {
+				exp = idClaims.ExpUnix
+			}
+			if tokData.ExpiresIn <= 0 && exp > 0 {
+				acc.ExpiresAt = exp * 1000
+			}
+		}
+		return m.saveLogin(ctx, acc, existingID)
 	}
 
 	mux := http.NewServeMux()
@@ -570,55 +689,79 @@ func (m *SIWCManager) runSignIn(loginCtx context.Context, existingID string, rec
 			http.Error(w, "Invalid OAuth state", http.StatusBadRequest)
 			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>agy-byom — ChatGPT Sign-In</title><body style="font-family:system-ui;padding:2rem;background:#0b1020;color:#e2e8f0"><h2>Authorization received</h2><p>You can close this tab and return to <strong>agy-byom</strong> / Antigravity.</p><script>history.replaceState(null,"","/auth/complete")</script></body>`)
-		once.Do(func() {
-			if errCode := q.Get("error"); errCode != "" {
-				cbCh <- cbResult{err: FormatCallbackError(errCode, q.Get("error_description"))}
-				return
-			}
-			code := q.Get("code")
-			if code == "" {
-				cbCh <- cbResult{err: errors.New("ChatGPT authorization callback returned no code")}
-				return
-			}
-			if isCodex {
-				cbCh <- cbResult{code: code, clientID: CodexOAuthClientID}
-				return
-			}
+		// Single-use state: reject refreshes or replays instead of re-running
+		// the token exchange or claiming success a second time.
+		if !callbackConsumed.CompareAndSwap(false, true) {
+			http.Error(w, "OAuth callback already handled", http.StatusBadRequest)
+			return
+		}
+
+		var res cbResult
+		if errCode := q.Get("error"); errCode != "" {
+			res = cbResult{err: FormatCallbackError(errCode, q.Get("error_description"))}
+		} else if code := q.Get("code"); code == "" {
+			res = cbResult{err: errors.New("ChatGPT authorization callback returned no code")}
+		} else if isCodex {
+			res = cbResult{code: code, clientID: CodexOAuthClientID}
+		} else {
 			cid := q.Get("client_id")
 			if cid == "" {
 				cid = previousClientID
 			}
 			if cid == "" || cid == "dynamic_agent_client" || (previousClientID != "" && previousClientID != cid) {
-				cbCh <- cbResult{err: errors.New("ChatGPT did not complete dynamic client registration")}
-				return
+				res = cbResult{err: errors.New("ChatGPT did not complete dynamic client registration")}
+			} else {
+				res = cbResult{code: code, clientID: cid}
 			}
-			cbCh <- cbResult{code: code, clientID: cid}
-		})
+		}
+
+		// Finish token exchange, workspace verification and persistence before
+		// answering the browser so a rejected workspace never looks successful.
+		acc, err := completeSignIn(loginCtx, res)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><title>agy-byom — ChatGPT Sign-In Failed</title><body style="font-family:system-ui;padding:2rem;background:#0b1020;color:#e2e8f0"><h2>Authorization failed</h2><p>%s</p><p>You can close this tab and return to <strong>agy-byom</strong> / Antigravity.</p><script>history.replaceState(null,"","/auth/complete")</script></body>`, html.EscapeString(err.Error()))
+		} else {
+			_, _ = io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>agy-byom — ChatGPT Sign-In</title><body style="font-family:system-ui;padding:2rem;background:#0b1020;color:#e2e8f0"><h2>Authorization complete</h2><p>You can close this tab and return to <strong>agy-byom</strong> / Antigravity.</p><script>history.replaceState(null,"","/auth/complete")</script></body>`)
+		}
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		doneCh <- signInOutcome{acc: acc, err: err}
 	})
 
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      m.exchangeTimeout() + 15*time.Second,
+		IdleTimeout:       30 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+	}
 	go func() {
 		_ = srv.Serve(ln)
 	}()
+	serverDone := make(chan struct{})
+	defer close(serverDone)
 	// Tie server lifetime to the flow context: Shutdown alone does not close
 	// idle keep-alive connections, so a cancelled sign-in could otherwise
 	// block in the deferred Shutdown for its full grace period.
 	go func() {
-		<-loginCtx.Done()
-		_ = srv.Close()
+		select {
+		case <-loginCtx.Done():
+			_ = srv.Close()
+		case <-serverDone:
+		}
 	}()
 	defer func() {
 		shutCtx, shutCancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer shutCancel()
-		_ = srv.Shutdown(shutCtx)
+		if err := srv.Shutdown(shutCtx); err != nil {
+			_ = srv.Close()
+		}
 	}()
 
-	redirectURI := fmt.Sprintf("http://%s/auth/callback", callbackHost)
-	if isCodex && callbackHost == CodexCallbackAddr {
-		redirectURI = CodexRedirectURI
-	}
 	authURL, err := url.Parse(meta.AuthorizationEndpoint)
 	if err != nil {
 		return AccountSummary{}, err
@@ -635,6 +778,12 @@ func (m *SIWCManager) runSignIn(loginCtx context.Context, existingID string, rec
 		v.Set("id_token_add_organizations", "true")
 		v.Set("codex_cli_simplified_flow", "true")
 		v.Set("originator", CodexOriginator)
+		if existing != nil {
+			if wsID := strings.TrimSpace(existing.ChatGPTAccountID); wsID != "" {
+				v.Set("allowed_workspace_id", wsID)
+				v.Set("current_workspace_id", wsID)
+			}
+		}
 	} else {
 		clientIDParam := previousClientID
 		if clientIDParam == "" {
@@ -680,101 +829,19 @@ func (m *SIWCManager) runSignIn(loginCtx context.Context, existingID string, rec
 		log.Printf("[siwc] could not open a browser for ChatGPT sign-in (%v); open this URL manually to finish signing in: %s", err, authURLStr)
 	}
 
-	var res cbResult
 	select {
+	case out := <-doneCh:
+		return out.acc, out.err
 	case <-loginCtx.Done():
+		// If a callback already consumed the single-use state and entered
+		// exchange/save, wait for its terminal outcome so sign-in status always
+		// matches whether credentials were actually persisted.
+		if callbackConsumed.Load() {
+			out := <-doneCh
+			return out.acc, out.err
+		}
 		return AccountSummary{}, fmt.Errorf("ChatGPT sign-in timed out or was cancelled: %w", loginCtx.Err())
-	case res = <-cbCh:
 	}
-	if res.err != nil {
-		return AccountSummary{}, res.err
-	}
-
-	exchangeForm := url.Values{
-		"grant_type":    {"authorization_code"},
-		"code":          {res.code},
-		"client_id":     {res.clientID},
-		"code_verifier": {verifier},
-		"redirect_uri":  {redirectURI},
-	}
-	if !isCodex {
-		exchangeForm.Set("resource", m.resourceURL)
-	}
-	tokData, err := m.exchangeTokens(loginCtx, exchangeForm)
-	if err != nil {
-		return AccountSummary{}, err
-	}
-
-	// The Codex simplified flow does not send a nonce; PKCE + state protect
-	// the exchange, and the ID token is still fully JWKS-verified.
-	expectedNonce := nonce
-	if isCodex {
-		expectedNonce = ""
-	}
-	subject, email, name, err := m.verifyIDToken(loginCtx, tokData.IDToken, res.clientID, expectedNonce, m.now())
-	if err != nil {
-		if !isCodex || tokData.IDToken != "" {
-			return AccountSummary{}, err
-		}
-		// Codex responses may omit id_token: fall back to access-token claims
-		// (metadata only; the token came from the verified TLS token endpoint).
-		claims := extractOpenAIJWTClaims(tokData.AccessToken)
-		if claims.Subject == "" {
-			return AccountSummary{}, err
-		}
-		subject, email, name = claims.Subject, claims.Email, claims.Name
-	}
-	if existing != nil && existing.Subject != "" && existing.Subject != subject {
-		return AccountSummary{}, errors.New("signed-in ChatGPT account does not match the existing row")
-	}
-
-	scopes := strings.Fields(tokData.Scope)
-	sharing := slices.Contains(scopes, SIWCSharingScope)
-	nowMs := m.now().UnixMilli()
-
-	acc := Account{
-		ID:                "chatgpt-" + subjectHash(subject)[:10],
-		Email:             email,
-		Name:              name,
-		Subject:           subject,
-		ClientID:          res.clientID,
-		HostID:            hostID,
-		AuthMode:          mode,
-		Status:            "connected",
-		Scopes:            scopes,
-		SharingEnabled:    sharing,
-		AccessToken:       tokData.AccessToken,
-		RefreshToken:      tokData.RefreshToken,
-		ExpiresAt:         nowMs + int64(tokData.ExpiresIn)*1000,
-		EarliestRefreshAt: int64(tokData.EarliestRefreshAt),
-		UpdatedAt:         m.now().UTC(),
-	}
-	if isCodex {
-		// Both token shapes occur in Codex OAuth. Never choose between
-		// disagreeing workspace IDs, even if the member is the same.
-		claims := extractOpenAIJWTClaims(tokData.AccessToken)
-		idClaims := extractOpenAIJWTClaims(tokData.IDToken)
-		acc.ChatGPTAccountID, err = codexWorkspaceID(claims, idClaims)
-		if err != nil {
-			return AccountSummary{}, err
-		}
-		acc.WorkspaceName = verifiedWorkspaceName(idClaims)
-		acc.PlanType = firstNonEmpty(claims.PlanType, idClaims.PlanType)
-		acc.Email = firstNonEmpty(acc.Email, claims.Email, idClaims.Email)
-		acc.Name = firstNonEmpty(acc.Name, claims.Name, idClaims.Name)
-		acc.SharingEnabled = true // Codex backend uses the subscription directly
-		if len(acc.Scopes) == 0 {
-			acc.Scopes = []string{"openid", "profile", "email", "offline_access"}
-		}
-		exp := claims.ExpUnix
-		if exp == 0 {
-			exp = idClaims.ExpUnix
-		}
-		if tokData.ExpiresIn <= 0 && exp > 0 {
-			acc.ExpiresAt = exp * 1000
-		}
-	}
-	return m.saveLogin(loginCtx, acc, existingID)
 }
 
 // AccessToken returns a valid Bearer access token for accountID (or the active
@@ -1057,8 +1124,11 @@ func (m *SIWCManager) tokenForAccount(ctx context.Context, accountID string, for
 	// write-back would leave the store holding a dead token: retry once,
 	// then warn loudly instead of failing silently.
 	out, werr := m.writeBackRefreshed(ctx, beforeRefresh, acc)
-	if werr != nil {
+	if werr != nil && !errors.Is(werr, errDuplicateWorkspace) {
 		out, werr = m.writeBackRefreshed(ctx, beforeRefresh, acc)
+	}
+	if errors.Is(werr, errDuplicateWorkspace) {
+		return TokenInfo{}, werr
 	}
 	if werr != nil {
 		log.Printf("[siwc] WARNING: account %s: refresh token rotated but the new token was not persisted: %v; the next refresh will need a new sign-in", acc.ID, werr)
@@ -1135,8 +1205,33 @@ func (m *SIWCManager) writeBackRefreshed(ctx context.Context, before, acc Accoun
 			fresh[i].Subject != before.Subject || fresh[i].ChatGPTAccountID != before.ChatGPTAccountID {
 			return fresh[i], nil
 		}
-		if fresh[i].Subject == "" && acc.AuthMode == AuthModeCodex && acc.Subject != "" {
-			fresh[i].Subject = acc.Subject
+		if normalizeAuthMode(fresh[i].AuthMode) == AuthModeCodex {
+			nextSub := fresh[i].Subject
+			if nextSub == "" && acc.Subject != "" {
+				nextSub = acc.Subject
+			}
+			nextWS := firstNonEmpty(acc.ChatGPTAccountID, fresh[i].ChatGPTAccountID)
+			if nextSub != "" && nextWS != "" {
+				for j := range fresh {
+					if j != i && normalizeAuthMode(fresh[j].AuthMode) == AuthModeCodex &&
+						fresh[j].Subject == nextSub && fresh[j].ChatGPTAccountID == nextWS {
+						// Do not create two rows for the same (member, workspace).
+						// Keep the existing complete row intact and block this stale row.
+						fresh[i].Status = "reauth_required"
+						fresh[i].AccessToken = ""
+						fresh[i].RefreshToken = ""
+						fresh[i].UpdatedAt = m.now().UTC()
+						out = fresh[i]
+						if werr := m.writeLocked(fresh); werr != nil {
+							errs = append(errs, fmt.Errorf("write accounts store: %w", werr))
+						}
+						return out, errors.Join(errDuplicateWorkspace, errors.Join(errs...))
+					}
+				}
+			}
+			if fresh[i].Subject == "" && acc.Subject != "" {
+				fresh[i].Subject = acc.Subject
+			}
 		}
 		fresh[i] = mergeRefreshedAccount(fresh[i], acc)
 		out = fresh[i]

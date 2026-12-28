@@ -963,6 +963,12 @@
     flex-wrap: wrap;
     word-break: break-all;
   }
+  .signin-bar-err {
+    background: var(--by-error-soft);
+    border-color: color-mix(in srgb, var(--by-error) 35%, transparent);
+    color: var(--by-error);
+    word-break: break-word;
+  }
 
   /* Usage KPIs, Context Bar, Chart, Tables */
   .meta-line {
@@ -1773,6 +1779,11 @@
           <button type="button" class="btn btn-sm" id="btn-chatgpt-copy-url" data-i18n="common.copy_url">Copy URL</button>
           <button type="button" class="btn btn-sm btn-danger" id="btn-chatgpt-cancel" data-i18n="common.cancel">Cancel</button>
         </div>
+        <div id="chatgpt-signin-error" class="signin-bar signin-bar-err hidden" role="alert">
+          <span id="chatgpt-signin-error-msg" style="flex:1 1 200px;"></span>
+          <button type="button" class="btn btn-sm btn-danger hidden" id="btn-chatgpt-error-cancel" data-i18n="account.cancel_signin">Cancel active sign-in</button>
+          <button type="button" class="btn btn-sm" id="btn-chatgpt-error-dismiss" data-i18n="common.dismiss">Dismiss</button>
+        </div>
         <div class="mut" style="margin:8px 0;" data-i18n="account.pool_warning">Unpinned accounts can rotate across workspaces. A pin applies only to this provider. Global fallback and automatic routes can still send conversations elsewhere.</div>
         <div id="chatgpt-accounts" class="mut">Checking ChatGPT accounts…</div>
         <details class="disclosure" id="chatgpt-options-details">
@@ -2091,10 +2102,12 @@ const I18N = {
     "account.all_cooldowns_cleared": "All cooldowns cleared.",
     "account.browser_btn": "Browser…",
     "account.cancel_failed": "Cancel failed: {error}",
+    "account.cancel_signin": "Cancel active sign-in",
     "account.chatgpt_cancelled": "ChatGPT sign-in cancelled.",
     "account.chatgpt_desc": "Sign in with your ChatGPT plan (separate from OpenAI API keys). Enabled accounts rotate automatically on rate limits.",
     "account.chatgpt_models_failed": "ChatGPT models failed: {error}",
     "account.chatgpt_models_fetched": "Fetched {count} ChatGPT model(s) — pool mode. Click Save & Apply.",
+    "account.chatgpt_models_fetched_pinned": "Fetched {count} ChatGPT model(s) — pinned to {name}. Click Save & Apply.",
     "account.chatgpt_section_title": "ChatGPT Accounts ({count})",
     "account.chatgpt_signin_failed": "ChatGPT sign-in failed: {error}",
     "account.chatgpt_title": "ChatGPT Sign-in",
@@ -2741,10 +2754,12 @@ const I18N = {
     "account.all_cooldowns_cleared": "Đã xóa toàn bộ cooldown.",
     "account.browser_btn": "Trình duyệt…",
     "account.cancel_failed": "Hủy thất bại: {error}",
+    "account.cancel_signin": "Hủy đăng nhập đang chạy",
     "account.chatgpt_cancelled": "Đã hủy đăng nhập ChatGPT.",
     "account.chatgpt_desc": "Đăng nhập bằng gói ChatGPT của bạn (tách biệt với OpenAI API key). Các tài khoản đang bật sẽ tự động xoay vòng khi gặp giới hạn tốc độ.",
     "account.chatgpt_models_failed": "Lấy model ChatGPT thất bại: {error}",
     "account.chatgpt_models_fetched": "Đã lấy {count} model ChatGPT — chế độ pool. Bấm Lưu & Áp dụng.",
+    "account.chatgpt_models_fetched_pinned": "Đã lấy {count} model ChatGPT — ghim vào {name}. Bấm Lưu & Áp dụng.",
     "account.chatgpt_section_title": "Tài khoản ChatGPT ({count})",
     "account.chatgpt_signin_failed": "Đăng nhập ChatGPT thất bại: {error}",
     "account.chatgpt_title": "Đăng nhập ChatGPT",
@@ -3391,10 +3406,12 @@ const I18N = {
     "account.all_cooldowns_cleared": "已清除所有冷却。",
     "account.browser_btn": "浏览器…",
     "account.cancel_failed": "取消失败：{error}",
+    "account.cancel_signin": "取消当前登录",
     "account.chatgpt_cancelled": "已取消 ChatGPT 登录。",
     "account.chatgpt_desc": "使用你的 ChatGPT 套餐登录（与 OpenAI API 密钥分开）。已启用的账号会在触发速率限制时自动轮换。",
     "account.chatgpt_models_failed": "获取 ChatGPT 模型失败：{error}",
     "account.chatgpt_models_fetched": "已获取 {count} 个 ChatGPT 模型（池模式）。请点击“保存并应用”。",
+    "account.chatgpt_models_fetched_pinned": "已获取 {count} 个 ChatGPT 模型（固定到 {name}）。请点击“保存并应用”。",
     "account.chatgpt_section_title": "ChatGPT 账号（{count}）",
     "account.chatgpt_signin_failed": "ChatGPT 登录失败：{error}",
     "account.chatgpt_title": "ChatGPT 登录",
@@ -4083,6 +4100,10 @@ const state = {
   kiroUsageFetchedAt: 0,
   kiroUsageQueued: false,
   discovered: {},        // provider ID -> { models: [], filter: '' }
+  discoverSeq: {},       // provider ID -> monotonic version to discard stale model discovery
+  chatGPTSignInStartedAt: '',
+  chatGPTSignInCancelStartedAt: '',
+  chatGPTSignInCancelledByUser: '',
   modelTest: {},         // provider ID::model ID -> { ok, ms, err }
   pricingErrors: {},     // provider ID::model ID -> error string
   feedQF: '',
@@ -6191,6 +6212,8 @@ function bindProviderEvents() {
             card.dataset.pid = newId;
           }
         }
+        const prevAuth = p.auth;
+        const prevAccountId = p.accountId || '';
         p.name = body.querySelector('.p-name').value.trim();
         p.baseUrl = body.querySelector('.p-url').value.trim();
         p.api = body.querySelector('.p-api').value;
@@ -6200,6 +6223,13 @@ function bindProviderEvents() {
         const acctInput = body.querySelector('.p-account-id');
         if (acctSel) p.accountId = acctSel.value;
         else if (acctInput) p.accountId = acctInput.value.trim();
+        if (p.auth !== prevAuth || (p.accountId || '') !== prevAccountId) {
+          state.discoverSeq[p.id] = (state.discoverSeq[p.id] || 0) + 1;
+          if (state.discovered[p.id]) {
+            delete state.discovered[p.id];
+            card.querySelector('.picker-box')?.remove();
+          }
+        }
 
         const hdrs = {};
         body.querySelectorAll('.hdr-row').forEach((hr) => {
@@ -7537,6 +7567,41 @@ async function editWorkspaceLabel(account) {
   } catch (err) { toast(t('account.workspace_label_failed', { error: err.message }), 'err'); }
 }
 
+function showChatGPTSignInError(msg, { canCancel = false, cancelStartedAt = '' } = {}) {
+  const box = $('#chatgpt-signin-error');
+  const msgEl = $('#chatgpt-signin-error-msg');
+  const cancelBtn = $('#btn-chatgpt-error-cancel');
+  state.chatGPTSignInCancelStartedAt = canCancel ? cancelStartedAt : '';
+  if (msgEl) msgEl.textContent = msg;
+  if (cancelBtn) cancelBtn.classList?.toggle('hidden', !canCancel);
+  if (box) box.classList?.remove('hidden');
+}
+
+function clearChatGPTSignInError() {
+  const box = $('#chatgpt-signin-error');
+  const msgEl = $('#chatgpt-signin-error-msg');
+  const cancelBtn = $('#btn-chatgpt-error-cancel');
+  state.chatGPTSignInCancelStartedAt = '';
+  if (msgEl) msgEl.textContent = '';
+  if (cancelBtn) cancelBtn.classList?.add('hidden');
+  if (box) box.classList?.add('hidden');
+}
+
+async function cancelChatGPTSignIn(expectedStartedAt = '', { userActive = false } = {}) {
+  try {
+    const body = expectedStartedAt ? { startedAt: expectedStartedAt } : {};
+    const res = await api('/api/chatgpt/cancel', 'POST', body);
+    if (res && res.cancelled === false) {
+      clearChatGPTSignInError();
+      loadAll(true);
+      return;
+    }
+    if (userActive && expectedStartedAt) state.chatGPTSignInCancelledByUser = expectedStartedAt;
+    clearChatGPTSignInError();
+    toast(t('account.chatgpt_cancelled'));
+  } catch (err) { toast(t('account.cancel_failed', { error: err.message }), 'err'); }
+}
+
 async function signInChatGPT(target = null) {
   const btn = $('#btn-chatgpt-signin');
   if (btn.disabled) return toast(t('account.signin_in_progress'), 'err');
@@ -7545,6 +7610,7 @@ async function signInChatGPT(target = null) {
     const msg = target.workspaceMissing ? t('account.workspace_bind', { name }) : t('account.confirm_reauth', { name });
     if (!(await confirmAction(msg, t('account.reauth_btn'), t('account.reauth_btn'), { primary: true }))) return;
   }
+  clearChatGPTSignInError();
   const urlBox = $('#chatgpt-signin-url');
   const urlLink = $('#chatgpt-signin-link');
   btn.disabled = true;
@@ -7555,6 +7621,8 @@ async function signInChatGPT(target = null) {
     const start = await api('/api/chatgpt/signin', 'POST', body);
     const startedAt = start.status?.startedAt;
     if (!startedAt) throw new Error(t('account.signin_stopped'));
+    state.chatGPTSignInStartedAt = startedAt;
+    state.chatGPTSignInCancelledByUser = '';
     const deadline = Date.now() + 610000;
     for (;;) {
       await new Promise((r) => setTimeout(r, 1500));
@@ -7567,9 +7635,14 @@ async function signInChatGPT(target = null) {
       }
       if (st.status === 'success') {
         if (!st.account?.id || (target && st.account.id !== target.id)) throw new Error(t('account.workspace_mismatch'));
+        clearChatGPTSignInError();
         if (mode === 'codex') notifyCodexSaved(st.account);
         else toast(t('account.signed_in_toast', { name: chatGPTAccountName(st.account) }));
         loadAll(true);
+        break;
+      }
+      if (st.status === 'cancelled' && state.chatGPTSignInCancelledByUser === startedAt) {
+        clearChatGPTSignInError();
         break;
       }
       if (st.status === 'error' || st.status === 'cancelled') throw new Error(st.error || t('account.signin_status_err', { status: st.status }));
@@ -7577,9 +7650,18 @@ async function signInChatGPT(target = null) {
       if (Date.now() > deadline) throw new Error(t('account.signin_timeout'));
     }
   } catch (err) {
-    if (err.status === 409 && err.data?.conflict) toast(t('account.signin_in_progress'), 'err');
-    else toast(t('account.chatgpt_signin_failed', { error: err.message }), 'err');
+    if (err.status === 409 && err.data?.conflict) {
+      const msg = t('account.signin_in_progress');
+      const conflictStartedAt = err.data?.status?.startedAt || '';
+      showChatGPTSignInError(msg, { canCancel: !!conflictStartedAt, cancelStartedAt: conflictStartedAt });
+      toast(msg, 'err');
+    } else {
+      const msg = t('account.chatgpt_signin_failed', { error: err.message });
+      showChatGPTSignInError(msg);
+      toast(msg, 'err');
+    }
   } finally {
+    state.chatGPTSignInStartedAt = '';
     if (urlBox) urlBox.classList.add('hidden');
     if (urlLink) urlLink.href = '#';
     btn.disabled = false;
@@ -7764,6 +7846,8 @@ async function detectLocalRuntimes(btn) {
 async function fetchModelsForProvider(pi, btn) {
   const p = state.config.providers[pi];
   if (!p || !p.baseUrl) { toast(t('provider.need_base_url'), 'err'); return; }
+  const seq = (state.discoverSeq[p.id] = (state.discoverSeq[p.id] || 0) + 1);
+  const snap = { id: p.id, auth: p.auth, accountId: p.accountId || '', seq };
   btn.disabled = true;
   btn.textContent = t('common.fetching');
   try {
@@ -7777,9 +7861,11 @@ async function fetchModelsForProvider(pi, btn) {
       customHeaders: p.customHeaders || {},
     });
     if (!res.ok) throw new Error(res.error || t('provider.discovery_failed'));
+    const cur = (state.config?.providers || []).find((x) => x.id === snap.id);
+    if (!cur || cur.auth !== snap.auth || (cur.accountId || '') !== snap.accountId || state.discoverSeq[snap.id] !== snap.seq) return;
     const discovered = res.models || [];
     if (!discovered.length) { toast(t('provider.no_models_returned'), 'err'); return; }
-    state.discovered[p.id] = { models: discovered, filter: '' };
+    state.discovered[snap.id] = { models: discovered, filter: '' };
     renderProviders();
     toast(t('provider.discovered_count', { count: discovered.length }));
   } catch (err) {
@@ -7957,12 +8043,9 @@ function init() {
   $('#btn-detect-local').onclick = (e) => detectLocalRuntimes(e.currentTarget);
 
   $('#btn-chatgpt-signin').onclick = () => signInChatGPT();
-  $('#btn-chatgpt-cancel').onclick = async () => {
-    try {
-      await api('/api/chatgpt/cancel', 'POST', {});
-      toast(t('account.chatgpt_cancelled'));
-    } catch (err) { toast(t('account.cancel_failed', { error: err.message }), 'err'); }
-  };
+  $('#btn-chatgpt-cancel').onclick = () => cancelChatGPTSignIn(state.chatGPTSignInStartedAt, { userActive: true });
+  $('#btn-chatgpt-error-cancel').onclick = () => cancelChatGPTSignIn(state.chatGPTSignInCancelStartedAt);
+  $('#btn-chatgpt-error-dismiss').onclick = clearChatGPTSignInError;
   $('#btn-chatgpt-copy-url').onclick = async () => {
     const url = $('#chatgpt-signin-link')?.href || '';
     try { await navigator.clipboard.writeText(url); toast(t('account.login_url_copied')); }
@@ -8115,13 +8198,14 @@ function init() {
         const prev = existingById.get(m.id);
         const efforts = (m.reasoningEfforts && m.reasoningEfforts.length) ? m.reasoningEfforts : ['low', 'medium', 'high'];
         const merged = {
+          ...(prev ? { ...prev } : {}),
           id: m.id,
           alias: prev?.alias || uniqueAlias(m.id, 'chatgpt-sub', batchUsed),
           name: prev?.name || m.name || m.id,
           enabled: prev ? prev.enabled !== false : true,
           inputs: (m.inputs && m.inputs.length) ? m.inputs : [...DEFAULT_INPUTS],
           reasoning: m.reasoning !== false,
-          thinking: { mode: 'anthropic-adaptive', efforts, defaultLevel: m.defaultEffort || 'medium' },
+          thinking: { ...(prev?.thinking || {}), mode: 'anthropic-adaptive', efforts, defaultLevel: m.defaultEffort || 'medium' },
           contextWindow: m.contextWindow || defaultCtx, maxTokens: m.maxTokens || 128000, defaultMaxOut: Math.min(m.maxTokens || 16384, 16384), supportsTools: true,
         };
         if (Array.isArray(prev?.roles)) merged.roles = [...prev.roles];
@@ -8132,12 +8216,18 @@ function init() {
         return merged;
       });
       const prov = {
-        id: 'chatgpt-sub', name: existing?.name || 'ChatGPT Subscription', enabled: true, api: 'openai-responses',
+        ...(existing ? { ...existing } : {}),
+        id: 'chatgpt-sub',
+        name: existing?.name || 'ChatGPT Subscription',
+        enabled: existing ? existing.enabled !== false : true,
+        api: 'openai-responses',
         baseUrl: res.baseUrl || (isCodex ? 'https://chatgpt.com/backend-api/codex' : 'https://api.openai.com/v1'),
-        auth: 'chatgpt-oauth', accountId: '', source: 'chatgpt', models,
+        auth: 'chatgpt-oauth',
+        accountId: existing?.accountId || '',
+        source: 'chatgpt',
+        models,
       };
       if (idx >= 0) {
-        prov.accountId = existing.accountId || '';
         const have = new Set(models.map((m) => m.id));
         for (const m of existing.models || []) if (!have.has(m.id)) models.push(m);
         state.config.providers[idx] = prov;
@@ -8147,7 +8237,12 @@ function init() {
       markDirty(true);
       renderProviders();
       rerenderRoutingFormPreservingDrafts();
-      toast(t('account.chatgpt_models_fetched', { count: models.length }));
+      if (pinned) {
+        const acct = chatGPTAccountByID(pinned);
+        toast(t('account.chatgpt_models_fetched_pinned', { count: models.length, name: acct ? chatGPTAccountName(acct) : pinned }));
+      } else {
+        toast(t('account.chatgpt_models_fetched', { count: models.length }));
+      }
     } catch (err) { toast(t('account.chatgpt_models_failed', { error: err.message }), 'err'); }
     finally { btn.disabled = false; btn.textContent = t('account.fetch_models'); }
   };

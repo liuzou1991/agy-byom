@@ -119,6 +119,11 @@ type openAIJWTClaims struct {
 // extractOpenAIJWTClaims decodes the JWT payload for metadata only (account
 // id, plan, email, expiry). The signature is NOT verified here — these claims
 // never grant access; the token itself was issued over verified TLS OAuth.
+//
+// Design trade-off: single-pass best-effort decoding intentionally degrades to
+// empty claims on opaque tokens or unexpected optional-claim type drift rather
+// than hard-failing sign-ins; on OAuth sign-in and refresh paths, member
+// identity (sub) is still verified separately via JWKS-checked verifyIDToken.
 func extractOpenAIJWTClaims(token string) openAIJWTClaims {
 	var out openAIJWTClaims
 	parts := strings.Split(strings.TrimSpace(token), ".")
