@@ -565,4 +565,102 @@ func TestCodexWorkspaceCancelGuardsAndCooldownReset(t *testing.T) {
 		t.Fatal("matching startedAt did not cancel active sign-in")
 	}
 	waitStatus(t, m, "cancelled")
+
+	// Independent per-model locks and 403 usage_limit_reached must survive reauth cooldown reset.
+	m.MarkAccountFailed(a.ID, "gpt-unsupported", http.StatusBadRequest, []byte(`{"error":{"code":"model_not_found","message":"model is not supported"}}`), "")
+	m.MarkAccountFailed(a.ID, "gpt-test", http.StatusUnauthorized, nil, "")
+	updated.AccessToken, updated.RefreshToken = "at-4", "rt-4"
+	if _, err := m.saveLogin(t.Context(), updated, a.ID); err != nil {
+		t.Fatalf("reauth with mixed locks: %v", err)
+	}
+	if _, err := m.SelectPoolCandidate(t.Context(), a.ID, "gpt-test", nil); err != nil {
+		t.Fatalf("account-wide 401 lock survived reauth: %v", err)
+	}
+	if _, err := m.SelectPoolCandidate(t.Context(), a.ID, "gpt-unsupported", nil); err == nil {
+		t.Fatal("reauth cleared unrelated per-model unsupported lock")
+	}
+	m.MarkAccountFailed(a.ID, "gpt-test", http.StatusForbidden, []byte(`{"error":{"type":"usage_limit_reached","resets_in_seconds":600}}`), "")
+	updated.AccessToken, updated.RefreshToken = "at-5", "rt-5"
+	if _, err := m.saveLogin(t.Context(), updated, a.ID); err != nil {
+		t.Fatalf("reauth during 403 usage limit: %v", err)
+	}
+	if _, err := m.SelectPoolCandidate(t.Context(), a.ID, "gpt-test", nil); err == nil {
+		t.Fatal("reauth cleared 403 usage_limit_reached cooldown")
+	}
+}
+
+func TestExtractOpenAIJWTClaimsIsolatesIdentityFromDisplayDrift(t *testing.T) {
+	// A type-drifted optional display field must NOT erase sub / chatgpt_account_id
+	// and mask a workspace conflict on refresh or login.
+	driftedAccess := extractOpenAIJWTClaims(unsignedJWT(map[string]any{
+		"sub": "member-1",
+		"https://api.openai.com/auth": map[string]any{
+			"chatgpt_account_id":   "team-b",
+			"chatgpt_account_name": map[string]any{"nested": true},
+			"chatgpt_plan_type":    12345,
+		},
+		"email": []string{"not-a-string"},
+	}))
+	if driftedAccess.MalformedIdentity || driftedAccess.Subject != "member-1" || driftedAccess.ChatGPTAccountID != "team-b" {
+		t.Fatalf("display drift corrupted identity claims: %+v", driftedAccess)
+	}
+	if _, err := codexWorkspaceID(driftedAccess, openAIJWTClaims{Subject: "member-1", ChatGPTAccountID: "team-a"}, "team-a"); err == nil {
+		t.Fatal("expected workspace conflict despite drifted display claim")
+	}
+
+	// Non-string identity claim must fail closed via MalformedIdentity.
+	badIdentity := extractOpenAIJWTClaims(unsignedJWT(map[string]any{
+		"sub": "member-1",
+		"https://api.openai.com/auth": map[string]any{
+			"chatgpt_account_id": 99999,
+		},
+	}))
+	if !badIdentity.MalformedIdentity {
+		t.Fatalf("expected MalformedIdentity for non-string chatgpt_account_id: %+v", badIdentity)
+	}
+	if _, err := codexWorkspaceID(badIdentity, openAIJWTClaims{}, "team-a"); err == nil {
+		t.Fatal("codexWorkspaceID accepted malformed identity claim")
+	}
+
+	// Opaque non-JWT tokens stay tolerated without setting MalformedIdentity.
+	if opaque := extractOpenAIJWTClaims("opaque-token"); opaque.MalformedIdentity || opaque.Subject != "" || opaque.ChatGPTAccountID != "" {
+		t.Fatalf("unexpected claims for opaque token: %+v", opaque)
+	}
+
+	// ApplyCodexHeaders must strip any stale ChatGPT-Account-ID header when accountID is empty.
+	req, err := http.NewRequest(http.MethodPost, "https://chatgpt.com/backend-api/codex/responses", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("ChatGPT-Account-ID", "stale-workspace")
+	ApplyCodexHeaders(req, "", "")
+	if got := req.Header.Get("ChatGPT-Account-ID"); got != "" {
+		t.Fatalf("ApplyCodexHeaders kept stale ChatGPT-Account-ID %q when accountID is empty", got)
+	}
+}
+
+func TestCancelledSignInDoesNotOpenBrowserWithCachedMetadata(t *testing.T) {
+	issuer := newCodexTestIssuer(t)
+	m := NewSIWCManager(DefaultChatGPTAccountsPath(t.TempDir()), issuer.srv.Client())
+	m.SetIssuerForTest(issuer.srv.URL)
+	m.SetCodexCallbackAddrForTest("127.0.0.1:0")
+	// Prime OIDC metadata cache first.
+	if _, err := m.discover(t.Context()); err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	opened := false
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := m.runSignIn(ctx, "", false, AuthModeCodex, func(string) error {
+		opened = true
+		return nil
+	}, func(string) {
+		t.Error("onAuthURL called after context cancellation")
+	})
+	if err == nil {
+		t.Fatal("expected cancelled runSignIn error")
+	}
+	if opened {
+		t.Fatal("openBrowser was called after context cancellation")
+	}
 }

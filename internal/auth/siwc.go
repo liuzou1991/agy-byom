@@ -257,9 +257,11 @@ func (m *SIWCManager) BeginSignInWithMode(existingID string, reconsent bool, mod
 	go func() {
 		acc, err := m.runSignIn(ctx, existingID, reconsent, mode, openBrowser, func(authURL string) {
 			m.loginMu.Lock()
-			m.signInState.Status = "pending"
-			m.signInState.LoginURL = authURL
-			m.signInState.UpdatedAt = m.now().UTC()
+			if ctx.Err() == nil && m.signInState.Status != "cancelling" {
+				m.signInState.Status = "pending"
+				m.signInState.LoginURL = authURL
+				m.signInState.UpdatedAt = m.now().UTC()
+			}
 			m.loginMu.Unlock()
 		})
 		cancel()
@@ -717,7 +719,11 @@ func (m *SIWCManager) runSignIn(loginCtx context.Context, existingID string, rec
 
 		// Finish token exchange, workspace verification and persistence before
 		// answering the browser so a rejected workspace never looks successful.
-		acc, err := completeSignIn(loginCtx, res)
+		// Bound completion below http.Server.WriteTimeout so timeouts still
+		// render an error page to the browser cleanly.
+		cbCtx, cbCancel := context.WithTimeout(loginCtx, m.exchangeTimeout()+10*time.Second)
+		acc, err := completeSignIn(cbCtx, res)
+		cbCancel()
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
@@ -818,8 +824,14 @@ func (m *SIWCManager) runSignIn(loginCtx context.Context, existingID string, rec
 		openBrowser = OpenExternalURL
 	}
 	authURLStr := authURL.String()
+	if loginCtx.Err() != nil {
+		return AccountSummary{}, fmt.Errorf("ChatGPT sign-in timed out or was cancelled: %w", loginCtx.Err())
+	}
 	if len(onAuthURL) > 0 && onAuthURL[0] != nil {
 		onAuthURL[0](authURLStr)
+	}
+	if loginCtx.Err() != nil {
+		return AccountSummary{}, fmt.Errorf("ChatGPT sign-in timed out or was cancelled: %w", loginCtx.Err())
 	}
 	// A missing browser (headless box, SSH session, systemd --user service)
 	// must not kill the flow: the callback server is already listening, and the

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -601,6 +602,9 @@ func resolveActionProvider(cfg config.Config, req providerActionReq) (config.Pro
 	}
 
 	accountID := strings.TrimSpace(req.AccountID)
+	// Design trade-off (P2-1): probe/tool-test actions intentionally keep
+	// upstream's TokenForAccount selection rather than switching to proxy
+	// SelectPoolCandidate so PR #91 stays scoped to workspace identity.
 	if accountID == "" && saved != nil && !(req.accountIDSet && authType == "chatgpt-oauth") {
 		accountID = saved.AccountID
 	}
@@ -1336,10 +1340,10 @@ func (s *Server) doProviderProbe(
 	if payload["stream"] == true {
 		httpReq.Header.Set("Accept", "text/event-stream")
 	}
+	applyProviderAuth(httpReq, prov)
 	if ti != nil && ti.AuthMode == auth.AuthModeCodex {
 		auth.ApplyCodexHeaders(httpReq, ti.ChatGPTAccountID, derivePromptCacheKey(prov.ID, fmt.Sprint(payload["model"]), ""))
 	}
-	applyProviderAuth(httpReq, prov)
 	applyOpenCodeGoHeaders(httpReq, openCodeGoSession(httpReq.URL, prov.ID, ""))
 
 	start := time.Now()
@@ -1979,18 +1983,71 @@ func decodeStrictJSONObject(r *http.Request, maxBytes int64, dst any, allowEmpty
 		}
 		return nil, io.EOF
 	}
-	var rawMap map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &rawMap); err != nil || rawMap == nil {
+	allowed := make(map[string]struct{})
+	if rt := reflect.TypeOf(dst); rt != nil && rt.Kind() == reflect.Ptr && rt.Elem().Kind() == reflect.Struct {
+		st := rt.Elem()
+		for i := 0; i < st.NumField(); i++ {
+			f := st.Field(i)
+			if f.PkgPath != "" {
+				continue
+			}
+			name := strings.Split(f.Tag.Get("json"), ",")[0]
+			if name == "-" {
+				continue
+			}
+			if name == "" {
+				name = f.Name
+			}
+			allowed[name] = struct{}{}
+		}
+	}
+	tokDec := json.NewDecoder(bytes.NewReader(trimmed))
+	tok, err := tokDec.Token()
+	if err != nil {
 		return nil, errors.New("request body must be a JSON object")
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return nil, errors.New("request body must be a JSON object")
+	}
+	rawMap := make(map[string]json.RawMessage)
+	for tokDec.More() {
+		keyTok, err := tokDec.Token()
+		if err != nil {
+			return nil, errors.New("invalid JSON object key")
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return nil, errors.New("invalid JSON object key")
+		}
+		if _, dup := rawMap[key]; dup {
+			return nil, fmt.Errorf("duplicate JSON key %q", key)
+		}
+		if len(allowed) > 0 {
+			if _, ok := allowed[key]; !ok {
+				return nil, fmt.Errorf("unknown JSON key %q", key)
+			}
+		}
+		var val json.RawMessage
+		if err := tokDec.Decode(&val); err != nil {
+			return nil, err
+		}
+		rawMap[key] = val
+	}
+	endTok, err := tokDec.Token()
+	if err != nil {
+		return nil, errors.New("invalid JSON object")
+	}
+	if delim, ok := endTok.(json.Delim); !ok || delim != '}' {
+		return nil, errors.New("invalid JSON object")
+	}
+	var extra any
+	if err := tokDec.Decode(&extra); err != io.EOF {
+		return nil, errors.New("trailing data in JSON body")
 	}
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
 		return nil, err
-	}
-	var extra any
-	if err := dec.Decode(&extra); err != io.EOF {
-		return nil, errors.New("trailing data in JSON body")
 	}
 	return rawMap, nil
 }

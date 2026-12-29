@@ -545,6 +545,27 @@ func TestMergeChatGPTModelsPreservesUserCuration(t *testing.T) {
 		t.Fatalf("stale effort kept: %+v", got[0].Thinking)
 	}
 
+	// Thinking Off, Hidden, SupportsTools=false, and extended user curation survive refresh.
+	existing.Models[0].Hidden = true
+	existing.Models[0].Reasoning = false
+	existing.Models[0].SupportsTools = false
+	existing.Models[0].PreserveReasoning = true
+	existing.Models[0].CompactionEffort = "low"
+	existing.Models[0].SystemPrompt = "custom prompt"
+	existing.Models[0].StopSequences = []string{"STOP"}
+	existing.Models[0].Pricing = &config.ModelPricingConfig{InputPerM: 1.5, OutputPerM: 6.0}
+	existing.Models[0].Thinking = config.ThinkingConfig{Mode: "off", DefaultLevel: "off"}
+	fetched[0].Reasoning = true
+	fetched[0].SupportsTools = true
+	fetched[0].Thinking.Mode = "anthropic-adaptive"
+	got = mergeChatGPTModels(fetched, existing)
+	if !got[0].Hidden || got[0].Reasoning || got[0].SupportsTools || got[0].Thinking.Mode != "off" ||
+		got[0].Thinking.DefaultLevel != "off" || !got[0].PreserveReasoning || got[0].CompactionEffort != "low" ||
+		got[0].SystemPrompt != "custom prompt" || strings.Join(got[0].StopSequences, ",") != "STOP" ||
+		got[0].Pricing == nil || got[0].Pricing.InputPerM != 1.5 {
+		t.Fatalf("extended user curation lost on refresh: %+v", got[0])
+	}
+
 	// No existing provider: fetched models pass through unchanged.
 	if got := mergeChatGPTModels(fetched, nil); len(got) != 2 || got[0].Alias != "gpt-a" {
 		t.Fatalf("nil existing changed the fetched list: %+v", got)

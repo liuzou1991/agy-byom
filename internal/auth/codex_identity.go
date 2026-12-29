@@ -23,6 +23,9 @@ var (
 // Only explicit account IDs describe the selected workspace. In particular,
 // organizations[0] is a membership, not necessarily the selected organization.
 func codexWorkspaceID(access, idToken openAIJWTClaims, explicit ...string) (string, error) {
+	if access.MalformedIdentity || idToken.MalformedIdentity {
+		return "", errors.New("invalid or conflicting Codex workspace IDs; check the selected login")
+	}
 	if access.Subject != "" && idToken.Subject != "" && access.Subject != idToken.Subject {
 		return "", errWorkspaceMismatch
 	}
@@ -238,23 +241,28 @@ func (m *SIWCManager) saveLogin(ctx context.Context, in Account, target string) 
 	return out, nil
 }
 
-// clearAuthFailureCooldown clears cooldowns caused by prior 401/403 auth
-// failures after fresh credentials are saved, while preserving 429 rate-limit
-// cooldowns so re-login cannot bypass upstream quota backoff.
+// clearAuthFailureCooldown clears account-wide cooldowns caused by prior
+// 401/403 auth failures after fresh credentials are saved, while preserving
+// 429/usage-limit cooldowns and independent per-model locks.
 func (m *SIWCManager) clearAuthFailureCooldown(accountID string) {
+	nowMs := m.now().UnixMilli()
 	m.poolMu.Lock()
 	defer m.poolMu.Unlock()
 	st, ok := m.poolState[accountID]
 	if !ok {
 		return
 	}
-	if st.LastErrorCode != 401 && st.LastErrorCode != 403 {
+	if (st.LastErrorCode != 401 && st.LastErrorCode != 403) ||
+		!strings.HasPrefix(st.LastError, "auth/plan failure (") {
 		return
 	}
-	clear(st.ModelLocks)
-	st.BackoffLevel = 0
-	st.LastError = ""
-	st.LastErrorCode = 0
+	delete(st.ModelLocks, PoolLockAll)
+	pruneLocksLocked(st, nowMs)
+	if len(st.ModelLocks) == 0 {
+		st.BackoffLevel = 0
+		st.LastError = ""
+		st.LastErrorCode = 0
+	}
 }
 
 // SetWorkspaceLabel changes only the local display name. An empty label clears it.

@@ -192,8 +192,17 @@ async function run() {
   assert.equal(state.config.providers[0].models.length, 1);
   assert.equal(state.config.providers[0].accountId, a.id);
   assert.deepEqual(calls.pop(), ['/api/chatgpt/models', 'POST', { accountId: b.id }]);
-  // Stable pinned refresh preserves fastMode, enabled, customHeaders, model hidden flag, and pinned toast.
-  state.config.providers[0].accountId = b.id;
+  // Stable pinned refresh preserves fastMode, enabled, customHeaders, model hidden flag,
+  // Thinking Off, supportsTools=false, defaultMaxOut, and pinned toast.
+  state.config.providers[0] = {
+    id: 'chatgpt-sub', auth: 'chatgpt-oauth', api: 'openai-responses', baseUrl: 'https://chatgpt.com/backend-api/codex',
+    accountId: b.id, enabled: false, fastMode: true, customHeaders: { 'X-Keep': '1' },
+    models: [{
+      id: 'b-only', alias: 'custom-b', hidden: true, preserveReasoning: true,
+      reasoning: false, thinking: { mode: 'off', defaultLevel: 'off' },
+      supportsTools: false, defaultMaxOut: 2048,
+    }],
+  };
   await fetchModels.onclick({ currentTarget: fetchModels });
   const refreshedProv = state.config.providers[0];
   assert.equal(refreshedProv.fastMode, true);
@@ -201,13 +210,47 @@ async function run() {
   assert.equal(refreshedProv.customHeaders['X-Keep'], '1');
   assert.equal(refreshedProv.models[0].hidden, true);
   assert.equal(refreshedProv.models[0].preserveReasoning, true);
+  assert.equal(refreshedProv.models[0].reasoning, false);
+  assert.equal(refreshedProv.models[0].thinking.mode, 'off');
+  assert.equal(refreshedProv.models[0].thinking.defaultLevel, 'off');
+  assert.equal(refreshedProv.models[0].supportsTools, false);
+  assert.equal(refreshedProv.models[0].defaultMaxOut, 2048);
   assert.equal(messages.pop()[0], t('account.chatgpt_models_fetched_pinned', { count: 1, name: chatGPTAccountName(b) }));
-  // Provider card model discovery discards late responses if accountId changes mid-flight.
+
+  // Provider card model discovery discards late responses if accountId changes mid-flight,
+  // stores source auth/accountId on success, and ignores stale cache when accountId changes later.
   const cardBtn = el('#card-fetch-btn');
   pending = ctx.fetchModelsForProvider(0, cardBtn);
   state.config.providers[0].accountId = a.id;
   await pending;
   assert.equal(state.discovered['chatgpt-sub'], undefined);
+  await ctx.fetchModelsForProvider(0, cardBtn);
+  assert.equal(state.discovered['chatgpt-sub'].auth, 'chatgpt-oauth');
+  assert.equal(state.discovered['chatgpt-sub'].accountId, a.id);
+  // Switching accountId invalidates the previously cached discovery list.
+  state.config.providers[0].accountId = b.id;
+  assert.equal(ctx.matchingDiscovered(state.config.providers[0]), null);
+  assert.equal(state.discovered['chatgpt-sub'], undefined);
+
+  // Stale cancel response for flow A must not wipe a newer flow B error banner.
+  let releaseCancelA;
+  const origApi = ctx.api;
+  ctx.api = (path, method, body) => {
+    if (path === '/api/chatgpt/cancel') {
+      return new Promise((resolve) => { releaseCancelA = () => resolve({ ok: true, cancelled: true }); });
+    }
+    return origApi(path, method, body);
+  };
+  ctx.showChatGPTSignInError('flow A conflict', { canCancel: true, cancelStartedAt: 'flow-a' });
+  const cancelAPromise = ctx.cancelChatGPTSignIn('flow-a');
+  ctx.showChatGPTSignInError('flow B conflict', { canCancel: true, cancelStartedAt: 'flow-b' });
+  releaseCancelA();
+  await cancelAPromise;
+  assert.equal(el('#chatgpt-signin-error').classList.contains('hidden'), false, 'late cancel A cleared flow B banner');
+  assert.equal(el('#chatgpt-signin-error-msg').textContent, 'flow B conflict');
+  assert.equal(state.chatGPTSignInCancelStartedAt, 'flow-b');
+  ctx.api = origApi;
+
   const importer = el('#btn-chatgpt-import-codex');
   status.account = { ...b, updatedExisting: true };
   await importer.onclick({ currentTarget: importer });

@@ -3984,7 +3984,7 @@ function renderProviders() {
     const settingsOpen = !!state.openSettings[pid];
     const advOpen = !!state.openProvAdvanced[pid];
     const hdrEntries = Object.entries(p.customHeaders || {});
-    const disc = state.discovered[pid];
+    const disc = matchingDiscovered(p);
     const isOAuth = p.auth === 'chatgpt-oauth';
     const accountField = (isOAuth || p.api === 'openai-responses') ? (
       '<div class="field"><label>' + esc(t('provider.chatgpt_account')) + '</label>' +
@@ -4225,11 +4225,25 @@ function parseModelPricing(rawValues) {
   return { ok: true, pricing };
 }
 
+function matchingDiscovered(p) {
+  if (!p) return null;
+  const disc = state.discovered[p.id];
+  if (!disc) return null;
+  if (disc.auth !== undefined && (disc.auth !== p.auth || (disc.accountId || '') !== (p.accountId || ''))) {
+    delete state.discovered[p.id];
+    return null;
+  }
+  return disc;
+}
+
 function bindProviderEvents() {
   $$('.prov-card').forEach((card) => {
     const pi = Number(card.dataset.pi);
-    const getP = () => state.config.providers[pi];
+    const getP = () => (state.config?.providers || []).find((x) => x.id === card.dataset.pid) || state.config?.providers?.[pi];
 
+    // Design trade-off (P1-4): full-card DOM sync mirrors upstream's existing
+    // provider form model; refactoring every field to per-input patching is
+    // kept out of PR #91 to avoid unrelated form-wide regressions.
     const syncProvBody = (mark = true) => {
       const p = getP();
       if (!p) return;
@@ -4495,9 +4509,9 @@ function bindProviderEvents() {
 
     const picker = card.querySelector('.picker-box');
     if (picker) {
-      const p = getP();
-      const disc = state.discovered[p.id];
       const addDiscovered = (dm) => {
+        const p = getP();
+        if (!p || !matchingDiscovered(p)) return false;
         p.models = p.models || [];
         if (p.models.some((m) => m.id === dm.id)) return false;
         const isGeminiModel = (p.baseUrl || '').toLowerCase().includes('generativelanguage.googleapis.com') && String(dm.id || '').toLowerCase().includes('gemini');
@@ -4518,6 +4532,9 @@ function bindProviderEvents() {
       const bindPickerChips = () => {
         picker.querySelectorAll('.picker-chip:not(.added)').forEach((chip) => {
           chip.onclick = () => {
+            const p = getP();
+            const disc = matchingDiscovered(p);
+            if (!disc) { renderProviders(); return; }
             const dm = (disc.models || []).find((x) => x.id === chip.dataset.mid);
             if (dm && addDiscovered(dm)) {
               markDirty(true);
@@ -4528,6 +4545,9 @@ function bindProviderEvents() {
         });
       };
       picker.querySelector('.picker-filter').addEventListener('input', (e) => {
+        const p = getP();
+        const disc = matchingDiscovered(p);
+        if (!disc) { renderProviders(); return; }
         disc.filter = e.target.value;
         const listEl = picker.querySelector('.picker-list');
         const have = new Set((p.models || []).map((m) => m.id));
@@ -4541,6 +4561,9 @@ function bindProviderEvents() {
       });
       bindPickerChips();
       picker.querySelector('.picker-add-all').onclick = () => {
+        const p = getP();
+        const disc = matchingDiscovered(p);
+        if (!disc) { renderProviders(); return; }
         let n = 0;
         for (const dm of disc.models || []) if (addDiscovered(dm)) n++;
         markDirty(true);
@@ -4549,7 +4572,8 @@ function bindProviderEvents() {
         toast(n ? t('model.added_many_toast', { count: n }) : t('model.all_added_toast'));
       };
       picker.querySelector('.picker-close').onclick = () => {
-        delete state.discovered[getP().id];
+        const p = getP();
+        if (p) delete state.discovered[p.id];
         renderProviders();
       };
     }
@@ -5613,9 +5637,13 @@ function showChatGPTSignInError(msg, { canCancel = false, cancelStartedAt = '' }
   const box = $('#chatgpt-signin-error');
   const msgEl = $('#chatgpt-signin-error-msg');
   const cancelBtn = $('#btn-chatgpt-error-cancel');
+  state.chatGPTSignInErrorSeq = (state.chatGPTSignInErrorSeq || 0) + 1;
   state.chatGPTSignInCancelStartedAt = canCancel ? cancelStartedAt : '';
   if (msgEl) msgEl.textContent = msg;
-  if (cancelBtn) cancelBtn.classList?.toggle('hidden', !canCancel);
+  if (cancelBtn) {
+    cancelBtn.disabled = false;
+    cancelBtn.classList?.toggle('hidden', !canCancel);
+  }
   if (box) box.classList?.remove('hidden');
 }
 
@@ -5623,25 +5651,36 @@ function clearChatGPTSignInError() {
   const box = $('#chatgpt-signin-error');
   const msgEl = $('#chatgpt-signin-error-msg');
   const cancelBtn = $('#btn-chatgpt-error-cancel');
+  state.chatGPTSignInErrorSeq = (state.chatGPTSignInErrorSeq || 0) + 1;
   state.chatGPTSignInCancelStartedAt = '';
   if (msgEl) msgEl.textContent = '';
-  if (cancelBtn) cancelBtn.classList?.add('hidden');
+  if (cancelBtn) {
+    cancelBtn.disabled = false;
+    cancelBtn.classList?.add('hidden');
+  }
   if (box) box.classList?.add('hidden');
 }
 
 async function cancelChatGPTSignIn(expectedStartedAt = '', { userActive = false } = {}) {
+  const errSeq = state.chatGPTSignInErrorSeq || 0;
+  const cancelBtn = $('#btn-chatgpt-error-cancel');
+  if (cancelBtn && !userActive) cancelBtn.disabled = true;
   try {
     const body = expectedStartedAt ? { startedAt: expectedStartedAt } : {};
     const res = await api('/api/chatgpt/cancel', 'POST', body);
     if (res && res.cancelled === false) {
-      clearChatGPTSignInError();
+      if ((state.chatGPTSignInErrorSeq || 0) === errSeq) clearChatGPTSignInError();
       loadAll(true);
       return;
     }
     if (userActive && expectedStartedAt) state.chatGPTSignInCancelledByUser = expectedStartedAt;
-    clearChatGPTSignInError();
+    if ((state.chatGPTSignInErrorSeq || 0) === errSeq) clearChatGPTSignInError();
     toast(t('account.chatgpt_cancelled'));
-  } catch (err) { toast(t('account.cancel_failed', { error: err.message }), 'err'); }
+  } catch (err) {
+    toast(t('account.cancel_failed', { error: err.message }), 'err');
+  } finally {
+    if (cancelBtn && !userActive && (state.chatGPTSignInErrorSeq || 0) === errSeq) cancelBtn.disabled = false;
+  }
 }
 
 async function signInChatGPT(target = null) {
@@ -5907,7 +5946,7 @@ async function fetchModelsForProvider(pi, btn) {
     if (!cur || cur.auth !== snap.auth || (cur.accountId || '') !== snap.accountId || state.discoverSeq[snap.id] !== snap.seq) return;
     const discovered = res.models || [];
     if (!discovered.length) { toast(t('provider.no_models_returned'), 'err'); return; }
-    state.discovered[snap.id] = { models: discovered, filter: '' };
+    state.discovered[snap.id] = { models: discovered, filter: '', auth: snap.auth, accountId: snap.accountId };
     renderProviders();
     toast(t('provider.discovered_count', { count: discovered.length }));
   } catch (err) {
@@ -6239,6 +6278,8 @@ function init() {
       const models = list.map((m) => {
         const prev = existingById.get(m.id);
         const efforts = (m.reasoningEfforts && m.reasoningEfforts.length) ? m.reasoningEfforts : ['low', 'medium', 'high'];
+        const prevThinkingOff = prev && (prev.reasoning === false || prev.thinking?.mode === 'off');
+        const maxTokens = Math.max(prev?.maxTokens || 0, m.maxTokens || 128000);
         const merged = {
           ...(prev ? { ...prev } : {}),
           id: m.id,
@@ -6246,13 +6287,18 @@ function init() {
           name: prev?.name || m.name || m.id,
           enabled: prev ? prev.enabled !== false : true,
           inputs: (m.inputs && m.inputs.length) ? m.inputs : [...DEFAULT_INPUTS],
-          reasoning: m.reasoning !== false,
-          thinking: { ...(prev?.thinking || {}), mode: 'anthropic-adaptive', efforts, defaultLevel: m.defaultEffort || 'medium' },
-          contextWindow: m.contextWindow || defaultCtx, maxTokens: m.maxTokens || 128000, defaultMaxOut: Math.min(m.maxTokens || 16384, 16384), supportsTools: true,
+          reasoning: prevThinkingOff ? prev.reasoning : m.reasoning !== false,
+          thinking: prevThinkingOff
+            ? { ...(prev.thinking || {}), mode: prev.thinking?.mode || 'off', efforts, defaultLevel: prev.thinking?.defaultLevel || 'off' }
+            : { ...(prev?.thinking || {}), mode: prev?.thinking?.mode || 'anthropic-adaptive', efforts, defaultLevel: m.defaultEffort || 'medium' },
+          contextWindow: Math.max(prev?.contextWindow || 0, m.contextWindow || defaultCtx),
+          maxTokens,
+          defaultMaxOut: prev?.defaultMaxOut > 0 ? Math.min(prev.defaultMaxOut, maxTokens) : Math.min(m.maxTokens || 16384, 16384),
+          supportsTools: prev ? prev.supportsTools !== false : true,
         };
         if (Array.isArray(prev?.roles)) merged.roles = [...prev.roles];
         if (Array.isArray(prev?.tags)) merged.tags = [...prev.tags];
-        if (prev?.thinking?.defaultLevel && (!efforts.length || efforts.includes(prev.thinking.defaultLevel))) {
+        if (!prevThinkingOff && prev?.thinking?.defaultLevel && (prev.thinking.defaultLevel === 'off' || !efforts.length || efforts.includes(prev.thinking.defaultLevel))) {
           merged.thinking.defaultLevel = prev.thinking.defaultLevel;
         }
         return merged;

@@ -396,8 +396,8 @@ func TestCodexWorkspaceReauthPreservesOtherWorkspaceIdentityAndPins(t *testing.T
 	}
 
 	capture.mu.Lock()
-	defer capture.mu.Unlock()
 	if len(capture.headers) != 4 {
+		capture.mu.Unlock()
 		t.Fatalf("expected 4 upstream proxy calls, got %d", len(capture.headers))
 	}
 	wantCalls := []struct{ token, ws string }{
@@ -411,5 +411,28 @@ func TestCodexWorkspaceReauthPreservesOtherWorkspaceIdentityAndPins(t *testing.T
 		if h.Get("Authorization") != "Bearer "+want.token || h.Get("ChatGPT-Account-ID") != want.ws {
 			t.Errorf("proxy call %d: auth=%q ws=%q, want Bearer %s / %s", i, h.Get("Authorization"), h.Get("ChatGPT-Account-ID"), want.token, want.ws)
 		}
+	}
+	capture.mu.Unlock()
+
+	// CustomHeaders must never override the selected Codex workspace header.
+	cfgWithSpoof := reloaded.Get()
+	cfgWithSpoof.Providers[0].CustomHeaders = map[string]string{
+		"chatgpt-account-id": "workspace-spoof",
+		"X-Keep-Custom":      "ok",
+	}
+	if err := store.Save(cfgWithSpoof); err != nil {
+		t.Fatalf("save spoofed header config: %v", err)
+	}
+	if rec := postGenerate(t, srv, "model-a", "generateContent"); rec.Code != http.StatusOK || rec.Header().Get("X-BYOM-Account") != a.ID {
+		t.Fatalf("spoofed header request failed: code=%d acct=%q", rec.Code, rec.Header().Get("X-BYOM-Account"))
+	}
+	capture.mu.Lock()
+	last := capture.headers[len(capture.headers)-1]
+	capture.mu.Unlock()
+	if got := last.Get("ChatGPT-Account-ID"); got != "team-a" {
+		t.Fatalf("CustomHeaders overwrote ChatGPT-Account-ID: got %q, want team-a", got)
+	}
+	if got := last.Get("X-Keep-Custom"); got != "ok" {
+		t.Fatalf("non-protected CustomHeader dropped: got %q", got)
 	}
 }

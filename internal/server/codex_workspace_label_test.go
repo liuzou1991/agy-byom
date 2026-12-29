@@ -64,6 +64,9 @@ func TestChatGPTSignInCancelAndPoolOverrideValidation(t *testing.T) {
 		`{"mode":"codex","accountId":null}`,
 		`{"mode":"codex","accountId":"   "}`,
 		`{"mode":"codex","account_id":"chatgpt-codex-t1"}`,
+		`{"mode":"codex","accountID":"chatgpt-codex-t1"}`,
+		`{"mode":"codex","AccountId":"chatgpt-codex-t1"}`,
+		`{"mode":"codex","accountId":"chatgpt-codex-t1","accountId":"chatgpt-codex-t2"}`,
 		`{"mode":"invalid-mode"}`,
 		`{"mode":"codex"}{"extra":true}`,
 	} {
@@ -73,6 +76,9 @@ func TestChatGPTSignInCancelAndPoolOverrideValidation(t *testing.T) {
 		srv.Handler().ServeHTTP(w, req)
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("signin %s: got %d, want 400 (%s)", body, w.Code, w.Body.String())
+		}
+		if st := srv.siwc.SignInStatus(); st.Status != "idle" {
+			t.Fatalf("rejected signin %s occupied sign-in slot: %+v", body, st)
 		}
 	}
 

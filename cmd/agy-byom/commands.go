@@ -901,6 +901,7 @@ func mergeChatGPTModels(fetched []config.ModelConfig, existing *config.ProviderC
 		seen[m.ID] = true
 		if old, ok := byID[m.ID]; ok {
 			m.Enabled = old.Enabled
+			m.Hidden = old.Hidden
 			if strings.TrimSpace(old.Alias) != "" {
 				m.Alias = old.Alias
 			}
@@ -916,15 +917,48 @@ func mergeChatGPTModels(fetched []config.ModelConfig, existing *config.ProviderC
 			if old.Priority != 0 {
 				m.Priority = old.Priority
 			}
-			if old.SupportsTools {
-				m.SupportsTools = true
+			m.SupportsTools = old.SupportsTools
+			m.PreserveReasoning = old.PreserveReasoning
+			if old.CompactionEffort != "" {
+				m.CompactionEffort = old.CompactionEffort
 			}
-			// Keep a user-chosen effort only while upstream still offers it.
-			if lvl := strings.TrimSpace(old.Thinking.DefaultLevel); lvl != "" {
-				for _, e := range m.Thinking.Efforts {
-					if strings.EqualFold(e, lvl) {
+			if old.SystemPrompt != "" {
+				m.SystemPrompt = old.SystemPrompt
+			}
+			if len(old.StopSequences) > 0 {
+				m.StopSequences = append([]string(nil), old.StopSequences...)
+			}
+			if old.Pricing != nil {
+				cp := *old.Pricing
+				m.Pricing = &cp
+			}
+			// Preserve explicit Thinking Off or custom thinking mode; otherwise
+			// keep a user-chosen effort while upstream still offers it (or "off").
+			oldMode := strings.TrimSpace(old.Thinking.Mode)
+			if strings.EqualFold(oldMode, "off") {
+				m.Reasoning = old.Reasoning
+				m.Thinking.Mode = oldMode
+				if lvl := strings.TrimSpace(old.Thinking.DefaultLevel); lvl != "" {
+					m.Thinking.DefaultLevel = lvl
+				} else {
+					m.Thinking.DefaultLevel = "off"
+				}
+				m.Thinking.BudgetTokens = old.Thinking.BudgetTokens
+			} else {
+				if oldMode != "" {
+					m.Thinking.Mode = oldMode
+				}
+				m.Thinking.BudgetTokens = old.Thinking.BudgetTokens
+				if lvl := strings.TrimSpace(old.Thinking.DefaultLevel); lvl != "" {
+					if strings.EqualFold(lvl, "off") {
 						m.Thinking.DefaultLevel = lvl
-						break
+					} else {
+						for _, e := range m.Thinking.Efforts {
+							if strings.EqualFold(e, lvl) {
+								m.Thinking.DefaultLevel = lvl
+								break
+							}
+						}
 					}
 				}
 			}
