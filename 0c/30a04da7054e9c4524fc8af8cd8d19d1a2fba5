@@ -1,0 +1,46 @@
+internal/plugin/dist/sidecars/byom_studio/ui.html
+  s_d0d7286972d04a::t_fc456273f34b5f 5945,6183-6193,6197,6199-6201,6468-6469,6490-6492,6503-6505,6519-6521,6530-6531,7595,7598-7601,7609,7612-7615,7620-7622,7627,7632,7634-7638,7904,8236-8237,8245-8252,8256
+internal/server/studio_codex_workspace_test.go
+  s_d0d7286972d04a::t_fc456273f34b5f 195-205,213-217,219-221,227-253
+cmd/agy-byom/cli_ux_test.go
+  s_d0d7286972d04a::t_fc456273f34b5f 548-568
+internal/server/proxy.go
+  s_d0d7286972d04a::t_fc456273f34b5f 1342
+internal/server/codex_workspace_proxy_test.go
+  s_d0d7286972d04a::t_fc456273f34b5f 400,415-437
+internal/auth/codex_identity_test.go
+  s_d0d7286972d04a::t_fc456273f34b5f 568-665
+plugin/sidecars/byom_studio/src/ui.tmpl.html
+  s_d0d7286972d04a::t_fc456273f34b5f 3987,4225-4235,4239,4241-4243,4510-4511,4532-4534,4545-4547,4561-4563,4572-4573,5637,5640-5643,5651,5654-5657,5662-5664,5669,5674,5676-5680,5946,6278-6279,6287-6294,6298
+internal/server/api.go
+  s_d0d7286972d04a::t_fc456273f34b5f 16,605-607,1319,1962-1985,1988-2022
+internal/auth/codex.go
+  s_d0d7286972d04a::t_fc456273f34b5f 4,106-109,122,125-159,161-164,175-176,179-187,189-226
+plugin/sidecars/byom_studio/ui.html
+  s_d0d7286972d04a::t_fc456273f34b5f 5945,6183-6193,6197,6199-6201,6468-6469,6490-6492,6503-6505,6519-6521,6530-6531,7595,7598-7601,7609,7612-7615,7620-7622,7627,7632,7634-7638,7904,8236-8237,8245-8252,8256
+cmd/agy-byom/commands.go
+  s_d0d7286972d04a::t_fc456273f34b5f 896,912-915,917-945,947-953
+internal/server/codex_workspace_label_test.go
+  s_d0d7286972d04a::t_fc456273f34b5f 67-69,80-81
+  s_d0d7286972d04a::t_e11260c965a9c0 82
+internal/auth/codex_identity.go
+  s_d0d7286972d04a::t_fc456273f34b5f 26-28,244-246,248,255-256,259-265
+internal/auth/siwc.go
+  s_d0d7286972d04a::t_fc456273f34b5f 260-264,722-726,827-829,833-835
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0c30a04da7054e9c4524fc8af8cd8d19d1a2fba5",
+  "prompts": {},
+  "sessions": {
+    "s_d0d7286972d04a": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "3fe6e204-80fa-465b-b5ec-1ac554999011",
+        "model": "gemini-4-neon-xhigh"
+      },
+      "human_author": "liuzou1991 <14039390+liuzou1991@users.noreply.github.com>"
+    }
+  }
+}
