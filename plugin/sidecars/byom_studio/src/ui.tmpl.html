@@ -4229,7 +4229,8 @@ function matchingDiscovered(p) {
   if (!p) return null;
   const disc = state.discovered[p.id];
   if (!disc) return null;
-  if (disc.auth !== undefined && (disc.auth !== p.auth || (disc.accountId || '') !== (p.accountId || ''))) {
+  if ((disc.auth !== undefined && (disc.auth !== p.auth || (disc.accountId || '') !== (p.accountId || ''))) ||
+      (disc.baseUrl !== undefined && disc.baseUrl !== (p.baseUrl || ''))) {
     delete state.discovered[p.id];
     return null;
   }
@@ -4239,7 +4240,28 @@ function matchingDiscovered(p) {
 function bindProviderEvents() {
   $$('.prov-card').forEach((card) => {
     const pi = Number(card.dataset.pi);
-    const getP = () => (state.config?.providers || []).find((x) => x.id === card.dataset.pid) || state.config?.providers?.[pi];
+    let boundP = state.config?.providers?.[pi] || null;
+    const getP = () => {
+      const list = state.config?.providers || [];
+      // Keep targeting the exact bound provider object while it remains in the
+      // live list (immune to duplicate IDs or reorders during active typing).
+      if (boundP && list.includes(boundP)) return boundP;
+      // After a 3.5s poll replaces state.config with fresh objects, re-resolve
+      // by position if its ID still matches, otherwise only by a unique ID.
+      // Never fall back to an unrelated provider at stale index pi if deleted.
+      const targetId = card.dataset.pid || boundP?.id || '';
+      if (!targetId) {
+        boundP = list[pi] || null;
+        return boundP;
+      }
+      if (list[pi]?.id === targetId) {
+        boundP = list[pi];
+        return boundP;
+      }
+      const matches = list.filter((x) => x.id === targetId);
+      boundP = matches.length === 1 ? matches[0] : null;
+      return boundP;
+    };
 
     // Design trade-off (P1-4): full-card DOM sync mirrors upstream's existing
     // provider form model; refactoring every field to per-input patching is
@@ -4254,14 +4276,26 @@ function bindProviderEvents() {
         if (idInput) {
           const newId = idInput.value.trim();
           if (newId && newId !== p.id) {
-            if (state.openSettings[p.id]) { state.openSettings[newId] = true; delete state.openSettings[p.id]; }
-            if (state.openProvAdvanced[p.id]) { state.openProvAdvanced[newId] = true; delete state.openProvAdvanced[p.id]; }
-            if (state.discovered[p.id]) { state.discovered[newId] = state.discovered[p.id]; delete state.discovered[p.id]; }
-            for (const m of p.models || []) {
-              const oldKey = p.id + '::' + m.id;
-              const nextKey = newId + '::' + m.id;
-              if (state.openModel[oldKey]) { state.openModel[nextKey] = true; delete state.openModel[oldKey]; }
-              if (state.modelTest[oldKey]) { state.modelTest[nextKey] = state.modelTest[oldKey]; delete state.modelTest[oldKey]; }
+            const providers = state.config?.providers || [];
+            const oldShared = providers.some((x) => x !== p && x.id === p.id);
+            const newShared = providers.some((x) => x !== p && x.id === newId);
+            const advOpen = !!body.querySelector('.p-adv-details')?.open;
+            if (!oldShared) {
+              delete state.openSettings[p.id];
+              delete state.openProvAdvanced[p.id];
+            }
+            if (!newShared) {
+              state.openSettings[newId] = true;
+              if (advOpen) state.openProvAdvanced[newId] = true;
+            }
+            if (!oldShared && !newShared) {
+              if (state.discovered[p.id]) { state.discovered[newId] = state.discovered[p.id]; delete state.discovered[p.id]; }
+              for (const m of p.models || []) {
+                const oldKey = p.id + '::' + m.id;
+                const nextKey = newId + '::' + m.id;
+                if (state.openModel[oldKey]) { state.openModel[nextKey] = true; delete state.openModel[oldKey]; }
+                if (state.modelTest[oldKey]) { state.modelTest[nextKey] = state.modelTest[oldKey]; delete state.modelTest[oldKey]; }
+              }
             }
             holdPoolId(p);
             p.id = newId;
@@ -4448,22 +4482,28 @@ function bindProviderEvents() {
 
     card.querySelector('.p-toggle').onclick = () => {
       const p = getP();
+      if (!p) { renderProviders(); return; }
       state.openSettings[p.id] = !state.openSettings[p.id];
       renderProviders();
     };
     card.querySelector('.p-probe').onclick = (e) => {
       syncProvBody(false);
       const p = getP();
+      if (!p) { renderProviders(); return; }
       runProbe(p, p.models[0]?.id || '', e.currentTarget);
     };
     card.querySelector('.p-test-tools').onclick = (e) => {
       syncProvBody(false);
       const p = getP();
+      if (!p) { renderProviders(); return; }
       runToolTest(p, p.models[0]?.id || '', e.currentTarget);
     };
     card.querySelector('.p-fetch-models').onclick = (e) => {
       syncProvBody(false);
-      fetchModelsForProvider(pi, e.currentTarget);
+      const p = getP();
+      const curPi = p ? (state.config?.providers || []).indexOf(p) : -1;
+      if (curPi < 0) { renderProviders(); return; }
+      fetchModelsForProvider(curPi, e.currentTarget);
     };
     card.querySelector('.p-del').onclick = async () => {
       const p = getP();
@@ -4486,6 +4526,7 @@ function bindProviderEvents() {
     const quickInput = card.querySelector('.m-quick-id');
     const quickAdd = () => {
       const p = getP();
+      if (!p) { renderProviders(); return; }
       const id = quickInput.value.trim();
       if (!id) { toast(t('model.enter_id_first'), 'err'); return; }
       p.models = p.models || [];
@@ -4582,6 +4623,7 @@ function bindProviderEvents() {
     if (addHdrBtn) {
       addHdrBtn.onclick = () => {
         const p = getP();
+        if (!p) { renderProviders(); return; }
         p.customHeaders = p.customHeaders || {};
         p.customHeaders['X-Custom-Header-' + (Object.keys(p.customHeaders).length + 1)] = '';
         state.openProvAdvanced[p.id] = true;
@@ -5928,7 +5970,7 @@ async function fetchModelsForProvider(pi, btn) {
   const p = state.config.providers[pi];
   if (!p || !p.baseUrl) { toast(t('provider.need_base_url'), 'err'); return; }
   const seq = (state.discoverSeq[p.id] = (state.discoverSeq[p.id] || 0) + 1);
-  const snap = { id: p.id, auth: p.auth, accountId: p.accountId || '', seq };
+  const snap = { id: p.id, auth: p.auth, accountId: p.accountId || '', baseUrl: p.baseUrl || '', seq };
   btn.disabled = true;
   btn.textContent = t('common.fetching');
   try {
@@ -5943,10 +5985,10 @@ async function fetchModelsForProvider(pi, btn) {
     });
     if (!res.ok) throw new Error(res.error || t('provider.discovery_failed'));
     const cur = (state.config?.providers || []).find((x) => x.id === snap.id);
-    if (!cur || cur.auth !== snap.auth || (cur.accountId || '') !== snap.accountId || state.discoverSeq[snap.id] !== snap.seq) return;
+    if (!cur || cur.auth !== snap.auth || (cur.accountId || '') !== snap.accountId || (cur.baseUrl || '') !== snap.baseUrl || state.discoverSeq[snap.id] !== snap.seq) return;
     const discovered = res.models || [];
     if (!discovered.length) { toast(t('provider.no_models_returned'), 'err'); return; }
-    state.discovered[snap.id] = { models: discovered, filter: '', auth: snap.auth, accountId: snap.accountId };
+    state.discovered[snap.id] = { models: discovered, filter: '', auth: snap.auth, accountId: snap.accountId, baseUrl: snap.baseUrl };
     renderProviders();
     toast(t('provider.discovered_count', { count: discovered.length }));
   } catch (err) {
@@ -6275,11 +6317,13 @@ function init() {
       for (const m of existing?.models || []) {
         if (m.alias) batchUsed.add(String(m.alias).toLowerCase());
       }
+      const posInt = (v) => (Number.isSafeInteger(v) && v > 0 ? v : 0);
       const models = list.map((m) => {
         const prev = existingById.get(m.id);
         const efforts = (m.reasoningEfforts && m.reasoningEfforts.length) ? m.reasoningEfforts : ['low', 'medium', 'high'];
         const prevThinkingOff = prev && (prev.reasoning === false || prev.thinking?.mode === 'off');
-        const maxTokens = Math.max(prev?.maxTokens || 0, m.maxTokens || 128000);
+        const maxTokens = posInt(m.maxTokens) || posInt(prev?.maxTokens) || 128000;
+        const contextWindow = posInt(m.contextWindow) || posInt(prev?.contextWindow) || defaultCtx;
         const merged = {
           ...(prev ? { ...prev } : {}),
           id: m.id,
@@ -6291,9 +6335,9 @@ function init() {
           thinking: prevThinkingOff
             ? { ...(prev.thinking || {}), mode: prev.thinking?.mode || 'off', efforts, defaultLevel: prev.thinking?.defaultLevel || 'off' }
             : { ...(prev?.thinking || {}), mode: prev?.thinking?.mode || 'anthropic-adaptive', efforts, defaultLevel: m.defaultEffort || 'medium' },
-          contextWindow: Math.max(prev?.contextWindow || 0, m.contextWindow || defaultCtx),
+          contextWindow,
           maxTokens,
-          defaultMaxOut: prev?.defaultMaxOut > 0 ? Math.min(prev.defaultMaxOut, maxTokens) : Math.min(m.maxTokens || 16384, 16384),
+          defaultMaxOut: prev?.defaultMaxOut > 0 ? Math.min(prev.defaultMaxOut, maxTokens) : Math.min(maxTokens, 16384),
           supportsTools: prev ? prev.supportsTools !== false : true,
         };
         if (Array.isArray(prev?.roles)) merged.roles = [...prev.roles];

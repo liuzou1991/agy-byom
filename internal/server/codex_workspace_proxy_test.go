@@ -414,10 +414,16 @@ func TestCodexWorkspaceReauthPreservesOtherWorkspaceIdentityAndPins(t *testing.T
 	}
 	capture.mu.Unlock()
 
-	// CustomHeaders must never override the selected Codex workspace header.
+	// CustomHeaders must never override the selected Codex workspace header or Bearer token,
+	// while still allowing custom User-Agent / originator / version / session_id overrides as on main.
 	cfgWithSpoof := reloaded.Get()
 	cfgWithSpoof.Providers[0].CustomHeaders = map[string]string{
 		"chatgpt-account-id": "workspace-spoof",
+		"Authorization":      "Bearer spoof-token",
+		"User-Agent":         "custom-agent/1.0",
+		"originator":         "custom-originator",
+		"version":            "9.9.9",
+		"session_id":         "custom-session",
 		"X-Keep-Custom":      "ok",
 	}
 	if err := store.Save(cfgWithSpoof); err != nil {
@@ -429,10 +435,51 @@ func TestCodexWorkspaceReauthPreservesOtherWorkspaceIdentityAndPins(t *testing.T
 	capture.mu.Lock()
 	last := capture.headers[len(capture.headers)-1]
 	capture.mu.Unlock()
+	if got := last.Get("Authorization"); got != "Bearer access-a-2" {
+		t.Fatalf("CustomHeaders overwrote Authorization: got %q, want Bearer access-a-2", got)
+	}
 	if got := last.Get("ChatGPT-Account-ID"); got != "team-a" {
 		t.Fatalf("CustomHeaders overwrote ChatGPT-Account-ID: got %q, want team-a", got)
 	}
+	if got := last.Get("User-Agent"); got != "custom-agent/1.0" {
+		t.Fatalf("Codex headers overwrote custom User-Agent: got %q, want custom-agent/1.0", got)
+	}
+	if got := last.Get("originator"); got != "custom-originator" {
+		t.Fatalf("Codex headers overwrote custom originator: got %q, want custom-originator", got)
+	}
+	if got := last.Get("version"); got != "9.9.9" {
+		t.Fatalf("Codex headers overwrote custom version: got %q, want 9.9.9", got)
+	}
+	if got := last.Get("session_id"); got != "custom-session" {
+		t.Fatalf("Codex headers overwrote custom session_id: got %q, want custom-session", got)
+	}
 	if got := last.Get("X-Keep-Custom"); got != "ok" {
 		t.Fatalf("non-protected CustomHeader dropped: got %q", got)
+	}
+
+	// When the selected Codex account has an empty ChatGPTAccountID, a spoofed
+	// CustomHeaders chatgpt-account-id must be stripped from the outbound request.
+	persisted.Accounts[0].ChatGPTAccountID = ""
+	rawEmptyWS, err := json.MarshalIndent(struct {
+		Version  int            `json:"version"`
+		Accounts []auth.Account `json:"accounts"`
+	}{Version: 1, Accounts: persisted.Accounts}, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal empty-ws accounts: %v", err)
+	}
+	if err := os.WriteFile(auth.DefaultChatGPTAccountsPath(dir), rawEmptyWS, 0o600); err != nil {
+		t.Fatalf("write empty-ws accounts: %v", err)
+	}
+	if rec := postGenerate(t, srv, "model-a", "generateContent"); rec.Code != http.StatusOK || rec.Header().Get("X-BYOM-Account") != a.ID {
+		t.Fatalf("empty-ws spoofed header request failed: code=%d acct=%q", rec.Code, rec.Header().Get("X-BYOM-Account"))
+	}
+	capture.mu.Lock()
+	emptyWSLast := capture.headers[len(capture.headers)-1]
+	capture.mu.Unlock()
+	if got := emptyWSLast.Get("ChatGPT-Account-ID"); got != "" {
+		t.Fatalf("spoofed ChatGPT-Account-ID leaked on empty-workspace account: got %q", got)
+	}
+	if got := emptyWSLast.Get("Authorization"); got != "Bearer access-a-2" {
+		t.Fatalf("empty-ws Authorization mismatch: got %q", got)
 	}
 }

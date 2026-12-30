@@ -1340,9 +1340,12 @@ func (s *Server) doProviderProbe(
 	if payload["stream"] == true {
 		httpReq.Header.Set("Accept", "text/event-stream")
 	}
-	applyProviderAuth(httpReq, prov)
 	if ti != nil && ti.AuthMode == auth.AuthModeCodex {
 		auth.ApplyCodexHeaders(httpReq, ti.ChatGPTAccountID, derivePromptCacheKey(prov.ID, fmt.Sprint(payload["model"]), ""))
+	}
+	applyProviderAuth(httpReq, prov)
+	if ti != nil && ti.AuthMode == auth.AuthModeCodex {
+		auth.ApplyCodexAccountHeader(httpReq, ti.ChatGPTAccountID)
 	}
 	applyOpenCodeGoHeaders(httpReq, openCodeGoSession(httpReq.URL, prov.ID, ""))
 

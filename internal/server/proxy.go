@@ -1339,9 +1339,12 @@ func (s *Server) executeResponsesOnce(
 		if isSIWC && rReq.PromptCacheKey != "" {
 			httpReq.Header.Set("session-id", sessionID)
 		}
-		applyProviderAuth(httpReq, prov)
 		if isCodex {
 			auth.ApplyCodexHeaders(httpReq, codexAccountID, sessionID)
+		}
+		applyProviderAuth(httpReq, prov)
+		if isCodex {
+			auth.ApplyCodexAccountHeader(httpReq, codexAccountID)
 		}
 
 		if meta != nil {

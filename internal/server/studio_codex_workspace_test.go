@@ -50,7 +50,7 @@ el('#chatgpt-accounts').querySelectorAll = selector => rows.map(row => {
   btn.dataset.id = row.id;
   return btn;
 });
-let conflict = false, status, cancelResult = true;
+let conflict = false, status, cancelResult = true, mockChatGPTModels = [{ id: 'b-only', contextWindow: 200000, maxTokens: 64000 }];
 const sidecar = { fetch: async (path, opts) => {
   calls.push([path, opts.method, opts.body && JSON.parse(opts.body)]);
   let data = { ok: true }, code = 200;
@@ -59,7 +59,7 @@ const sidecar = { fetch: async (path, opts) => {
     else data.status = { startedAt: 'ours' };
   } else if (path === '/api/chatgpt/signin/status') data.status = status;
   else if (path === '/api/chatgpt/cancel') data.cancelled = cancelResult;
-  else if (path === '/api/chatgpt/models') data.models = [{ id: 'b-only', maxTokens: 64000 }];
+  else if (path === '/api/chatgpt/models') data.models = mockChatGPTModels;
   else if (path === '/api/models') data.models = [{ id: 'discovered-b' }];
   else if (path === '/api/chatgpt/import-codex') data.account = status.account;
   return { status: code, ok: code === 200, json: async () => data };
@@ -193,14 +193,15 @@ async function run() {
   assert.equal(state.config.providers[0].accountId, a.id);
   assert.deepEqual(calls.pop(), ['/api/chatgpt/models', 'POST', { accountId: b.id }]);
   // Stable pinned refresh preserves fastMode, enabled, customHeaders, model hidden flag,
-  // Thinking Off, supportsTools=false, defaultMaxOut, and pinned toast.
+  // Thinking Off, supportsTools=false, defaultMaxOut, and pinned toast, while applying
+  // upstream contextWindow / maxTokens reductions (and clamping oversized defaultMaxOut).
   state.config.providers[0] = {
     id: 'chatgpt-sub', auth: 'chatgpt-oauth', api: 'openai-responses', baseUrl: 'https://chatgpt.com/backend-api/codex',
     accountId: b.id, enabled: false, fastMode: true, customHeaders: { 'X-Keep': '1' },
     models: [{
       id: 'b-only', alias: 'custom-b', hidden: true, preserveReasoning: true,
       reasoning: false, thinking: { mode: 'off', defaultLevel: 'off' },
-      supportsTools: false, defaultMaxOut: 2048,
+      supportsTools: false, contextWindow: 500000, maxTokens: 200000, defaultMaxOut: 2048,
     }],
   };
   await fetchModels.onclick({ currentTarget: fetchModels });
@@ -214,8 +215,26 @@ async function run() {
   assert.equal(refreshedProv.models[0].thinking.mode, 'off');
   assert.equal(refreshedProv.models[0].thinking.defaultLevel, 'off');
   assert.equal(refreshedProv.models[0].supportsTools, false);
+  assert.equal(refreshedProv.models[0].contextWindow, 200000);
+  assert.equal(refreshedProv.models[0].maxTokens, 64000);
   assert.equal(refreshedProv.models[0].defaultMaxOut, 2048);
   assert.equal(messages.pop()[0], t('account.chatgpt_models_fetched_pinned', { count: 1, name: chatGPTAccountName(b) }));
+  // Oversized saved defaultMaxOut clamps to reduced upstream maxTokens.
+  state.config.providers[0].models[0].defaultMaxOut = 100000;
+  await fetchModels.onclick({ currentTarget: fetchModels });
+  assert.equal(state.config.providers[0].models[0].defaultMaxOut, 64000);
+  // Omitted or invalid non-positive upstream limits must NOT clobber saved limits/defaultMaxOut.
+  state.config.providers[0].models[0].contextWindow = 320000;
+  state.config.providers[0].models[0].maxTokens = 256000;
+  state.config.providers[0].models[0].defaultMaxOut = 200000;
+  for (const upstream of [[{ id: 'b-only' }], [{ id: 'b-only', contextWindow: -1, maxTokens: -1 }]]) {
+    mockChatGPTModels = upstream;
+    await fetchModels.onclick({ currentTarget: fetchModels });
+    assert.equal(state.config.providers[0].models[0].contextWindow, 320000);
+    assert.equal(state.config.providers[0].models[0].maxTokens, 256000);
+    assert.equal(state.config.providers[0].models[0].defaultMaxOut, 200000);
+  }
+  mockChatGPTModels = [{ id: 'b-only', contextWindow: 200000, maxTokens: 64000 }];
 
   // Provider card model discovery discards late responses if accountId changes mid-flight,
   // stores source auth/accountId on success, and ignores stale cache when accountId changes later.
@@ -264,5 +283,257 @@ run().then(() => { process.exitCode = 0; }, err => console.error(err));
 	cmd := exec.Command(node, "-e", script, "../../plugin/sidecars/byom_studio/ui.html")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("Studio workspace VM test failed: %v\n%s", err, out)
+	}
+}
+
+func TestStudioBindProviderEventsTypedIDCollision(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node.js is required to exercise the Studio script")
+	}
+	const script = `
+const fs = require('fs'), vm = require('vm'), assert = require('assert').strict;
+const html = fs.readFileSync(process.argv[1], 'utf8');
+const source = html.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/\binit\(\);\s*$/, '');
+
+function makeEl(cls = '', extra = {}) {
+  const listeners = {};
+  const classSet = new Set(cls ? cls.split(/\s+/) : []);
+  return {
+    value: '',
+    checked: false,
+    disabled: false,
+    dataset: {},
+    listeners,
+    addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+    emit(type, evt = {}) {
+      for (const fn of listeners[type] || []) fn({ target: this, currentTarget: this, ...evt });
+    },
+    matches(sel) {
+      return sel.split(',').some((s) => {
+        const name = s.trim().replace(/^\./, '');
+        return classSet.has(name);
+      });
+    },
+    remove() {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    ...extra,
+  };
+}
+
+function makeProviderCard(pi, p) {
+  const pEn = makeEl('p-en', { checked: p.enabled !== false });
+  const pId = makeEl('p-id', { value: p.id });
+  const pName = makeEl('p-name', { value: p.name });
+  const pUrl = makeEl('p-url', { value: p.baseUrl });
+  const pApi = makeEl('p-api', { value: p.api || 'openai-compatible' });
+  const pAuth = makeEl('p-auth', { value: p.auth || 'bearer' });
+  const pKey = makeEl('p-key', { value: p.apiKey || '' });
+  const bodyInputs = [pId, pName, pUrl, pApi, pAuth, pKey];
+  const bodyMap = {
+    '.p-id': pId, '.p-name': pName, '.p-url': pUrl,
+    '.p-api': pApi, '.p-auth': pAuth, '.p-key': pKey,
+  };
+  const body = {
+    querySelector: (s) => bodyMap[s] || null,
+    querySelectorAll: (s) => (s === '.hdr-row' ? [] : []),
+  };
+  const modelItems = (p.models || []).map((m, mi) => {
+    const mEn = makeEl('m-en', { checked: m.enabled !== false });
+    const mId = makeEl('m-id', { value: m.id });
+    const mTest = makeEl('m-test');
+    const mDel = makeEl('m-del');
+    const itemMap = { '.m-en': mEn, '.m-id': mId, '.m-test': mTest, '.m-del': mDel };
+    return {
+      dataset: { mi: String(mi) },
+      mEn, mId, mTest, mDel,
+      querySelector: (s) => itemMap[s] || null,
+      querySelectorAll: () => [],
+    };
+  });
+  const chip = makeEl('picker-chip', { dataset: { mid: 'new-model' } });
+  const pickerFilter = makeEl('picker-filter');
+  const pickerList = makeEl('picker-list');
+  const pickerAddAll = makeEl('picker-add-all');
+  const pickerClose = makeEl('picker-close');
+  const pickerMap = {
+    '.picker-filter': pickerFilter, '.picker-list': pickerList,
+    '.picker-add-all': pickerAddAll, '.picker-close': pickerClose,
+  };
+  const picker = {
+    chip, pickerFilter, pickerAddAll, pickerClose,
+    querySelector: (s) => pickerMap[s] || null,
+    querySelectorAll: (s) => (s.includes('.picker-chip') ? [chip] : []),
+  };
+  const pToggle = makeEl('p-toggle');
+  const pProbe = makeEl('p-probe');
+  const pTestTools = makeEl('p-test-tools');
+  const pFetch = makeEl('p-fetch-models');
+  const pDel = makeEl('p-del');
+  const mQuickId = makeEl('m-quick-id');
+  const mQuickAdd = makeEl('m-quick-add');
+  const cardMap = {
+    '.p-en': pEn, '.prov-body': body, '.p-id': pId,
+    '.p-toggle': pToggle, '.p-probe': pProbe, '.p-test-tools': pTestTools,
+    '.p-fetch-models': pFetch, '.p-del': pDel,
+    '.m-quick-id': mQuickId, '.m-quick-add': mQuickAdd,
+    '.picker-box': picker,
+  };
+  return {
+    dataset: { pi: String(pi), pid: p.id },
+    pEn, pId, pName, pUrl, pKey, pDel, modelItems, picker,
+    querySelector: (s) => cardMap[s] || null,
+    querySelectorAll: (s) => {
+      if (s === '.prov-body input, .prov-body select') return bodyInputs;
+      if (s === '.model-item') return modelItems;
+      return [];
+    },
+  };
+}
+
+let cards = [];
+const doc = {
+  querySelector: () => null,
+  querySelectorAll: (s) => (s === '.prov-card' ? cards : []),
+  addEventListener() {},
+  removeEventListener() {},
+};
+const ctx = {
+  document: doc,
+  window: {},
+  setInterval() {},
+  setTimeout: (f) => f(),
+  requestAnimationFrame() {},
+};
+vm.runInNewContext(source + '\nglobalThis.test = { state, bindProviderEvents };', ctx);
+const { state, bindProviderEvents } = ctx.test;
+ctx.markDirty = () => {};
+ctx.renderProviders = () => {};
+ctx.rerenderRoutingFormPreservingDrafts = () => {};
+ctx.toast = () => {};
+ctx.confirmAction = async () => true;
+
+async function run() {
+  state.config = {
+    providers: [
+      { id: 'ollama', name: 'Ollama Desktop', baseUrl: 'http://desktop:11434/v1', api: 'openai-compatible', auth: 'bearer', apiKey: 'sk-desktop', enabled: true, models: [{ id: 'm1', alias: 'm1', enabled: true }] },
+      { id: 'ollama-2', name: 'Ollama Server', baseUrl: 'http://server:11434/v1', api: 'openai-compatible', auth: 'bearer', apiKey: 'sk-server', enabled: true, models: [{ id: 'm2', alias: 'm2', enabled: true }] },
+    ],
+    routing: { fallbackPools: { p1: { models: ['ollama/m1', 'ollama-2/m2'] } } },
+  };
+  cards = state.config.providers.map((p, pi) => makeProviderCard(pi, p));
+  bindProviderEvents();
+
+  // 1. Typing "ollama-b" on card 1 passes through "ollama" (colliding with card 0).
+  // Card 0 ("Ollama Desktop") AND its discovery cache must remain completely untouched
+  // and pool refs must retarget cleanly.
+  state.discovered['ollama'] = { models: [{ id: 'desktop-only' }], filter: '', auth: 'bearer', accountId: '', baseUrl: 'http://desktop:11434/v1' };
+  for (const partial of ['o', 'ol', 'oll', 'olla', 'ollam', 'ollama', 'ollama-', 'ollama-b']) {
+    cards[1].pId.value = partial;
+    cards[1].pId.emit('input');
+  }
+  cards[1].pId.emit('change');
+  assert.equal(state.config.providers[0].id, 'ollama');
+  assert.equal(state.config.providers[0].name, 'Ollama Desktop');
+  assert.equal(state.config.providers[0].baseUrl, 'http://desktop:11434/v1');
+  assert.equal(state.config.providers[0].apiKey, 'sk-desktop');
+  assert.deepEqual(state.discovered['ollama']?.models, [{ id: 'desktop-only' }], 'transient collision must not steal card 0 discovery cache');
+  assert.equal(state.discovered['ollama-b'], undefined, 'card 1 must not inherit card 0 discovery cache');
+  assert.equal(state.config.providers[1].id, 'ollama-b');
+  assert.equal(state.config.providers[1].name, 'Ollama Server');
+  assert.equal(state.config.providers[1].baseUrl, 'http://server:11434/v1');
+  assert.deepEqual(state.config.routing.fallbackPools.p1.models, ['ollama/m1', 'ollama-b/m2']);
+
+  // 2. After a 3.5s poll replaces state.config with a fresh object (no re-render),
+  // both single .picker-chip and bulk .picker-add-all mutate LIVE providers[1], not the old object.
+  const oldP1 = state.config.providers[1];
+  state.discovered['ollama-b'] = { models: [{ id: 'new-model' }, { id: 'bulk-model' }], filter: '', auth: 'bearer', accountId: '', baseUrl: 'http://server:11434/v1' };
+  state.config = JSON.parse(JSON.stringify(state.config));
+  cards[1].picker.chip.onclick();
+  assert.equal(oldP1.models.length, 1, 'detached old provider object must not be mutated by chip');
+  assert.equal(state.config.providers[1].models.some((m) => m.id === 'new-model'), true, 'live provider received single discovered model');
+
+  const oldP1BeforeAll = state.config.providers[1];
+  state.config = JSON.parse(JSON.stringify(state.config));
+  cards[1].picker.pickerAddAll.onclick();
+  assert.equal(oldP1BeforeAll.models.some((m) => m.id === 'bulk-model'), false, 'detached old provider object must not be mutated by add-all');
+  assert.equal(state.config.providers[1].models.some((m) => m.id === 'bulk-model'), true, 'live provider received bulk discovered model');
+  // Repeat add-all must deduplicate cleanly.
+  const countBeforeRepeat = state.config.providers[1].models.length;
+  cards[1].picker.pickerAddAll.onclick();
+  assert.equal(state.config.providers[1].models.length, countBeforeRepeat, 'repeat add-all duplicated models');
+
+  // 3. Poll-reorder + typed-ID collision: if a 3.5s poll reorders [Desktop, Server] -> [Server, Desktop]
+  // without re-rendering focused card 1, typing through "ollama" must STILL update Server, never Desktop.
+  state.config.providers = [state.config.providers[1], state.config.providers[0]];
+  state.config = JSON.parse(JSON.stringify(state.config));
+  for (const partial of ['o', 'ol', 'oll', 'olla', 'ollam', 'ollama', 'ollama-', 'ollama-c']) {
+    cards[1].pId.value = partial;
+    cards[1].pId.emit('input');
+  }
+  cards[1].pId.emit('change');
+  assert.equal(state.config.providers[0].id, 'ollama-c', 'reordered Server updated to ollama-c');
+  assert.equal(state.config.providers[0].name, 'Ollama Server');
+  assert.equal(state.config.providers[1].id, 'ollama', 'reordered Desktop ID corrupted after poll reorder + collision');
+  assert.equal(state.config.providers[1].name, 'Ollama Desktop', 'reordered Desktop name corrupted');
+  assert.equal(state.config.providers[1].apiKey, 'sk-desktop', 'reordered Desktop apiKey corrupted');
+  // Restore [Desktop, Server] order for remaining assertions.
+  state.config.providers = [state.config.providers[1], state.config.providers[0]];
+  state.config = JSON.parse(JSON.stringify(state.config));
+  cards = state.config.providers.map((p, pi) => makeProviderCard(pi, p));
+  bindProviderEvents();
+
+  // 4. Poll-delete: if an external poll removes card 1 while stale card DOM still exists,
+  // editing stale card 1 must NOT corrupt another provider at that index.
+  state.config.providers.push({ id: 'third', name: 'Third', baseUrl: 'http://third:11434/v1', api: 'openai-compatible', auth: 'bearer', apiKey: 'sk-third', enabled: true, models: [] });
+  state.config = JSON.parse(JSON.stringify(state.config));
+  cards = state.config.providers.map((p, pi) => makeProviderCard(pi, p));
+  bindProviderEvents();
+  // Poll deletes index 1 (ollama-c), leaving [ollama, third].
+  state.config = JSON.parse(JSON.stringify({ ...state.config, providers: [state.config.providers[0], state.config.providers[2]] }));
+  cards[1].pName.value = 'Corrupted';
+  cards[1].pName.emit('input');
+  assert.equal(state.config.providers[1].id, 'third');
+  assert.equal(state.config.providers[1].name, 'Third', 'editing deleted provider card corrupted provider shifted into old index');
+
+  // Re-seed [Desktop, Server] for duplicate-ID action/delete checks.
+  state.config = {
+    providers: [
+      { id: 'ollama', name: 'Ollama Desktop', baseUrl: 'http://desktop:11434/v1', api: 'openai-compatible', auth: 'bearer', apiKey: 'sk-desktop', enabled: true, models: [{ id: 'm1', alias: 'm1', enabled: true }] },
+      { id: 'ollama-c', name: 'Ollama Server', baseUrl: 'http://server:11434/v1', api: 'openai-compatible', auth: 'bearer', apiKey: 'sk-server', enabled: true, models: [{ id: 'm2', alias: 'm2', enabled: true }] },
+    ],
+    routing: { fallbackPools: { p1: { models: ['ollama/m1', 'ollama-c/m2'] } } },
+  };
+  cards = state.config.providers.map((p, pi) => makeProviderCard(pi, p));
+  bindProviderEvents();
+
+  // 5. When two providers are left with the same ID ("ollama"), model toggle, model remove,
+  // and provider delete on card 1 must act on providers[1], never providers[0].
+  cards[1].pId.value = 'ollama';
+  cards[1].pId.emit('input');
+  assert.equal(state.config.providers[0].id, 'ollama');
+  assert.equal(state.config.providers[1].id, 'ollama');
+
+  cards[1].modelItems[0].mEn.checked = false;
+  cards[1].modelItems[0].mEn.emit('change');
+  assert.equal(state.config.providers[0].models[0].enabled, true, 'card 0 model must stay enabled');
+  assert.equal(state.config.providers[1].models[0].enabled, false, 'card 1 model toggled');
+
+  await cards[1].modelItems[0].mDel.onclick();
+  assert.equal(state.config.providers[0].models.length, 1, 'card 0 model must not be removed');
+  assert.equal(state.config.providers[1].models.some((m) => m.id === 'm2'), false, 'card 1 model removed');
+
+  await cards[1].pDel.onclick();
+  assert.equal(state.config.providers.length, 1);
+  assert.equal(state.config.providers[0].name, 'Ollama Desktop', 'card 0 must survive card 1 delete');
+}
+
+process.exitCode = 1;
+run().then(() => { process.exitCode = 0; }, (err) => console.error(err));
+`
+	cmd := exec.Command(node, "-e", script, "../../plugin/sidecars/byom_studio/ui.html")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("Studio typed-ID collision VM test failed: %v\n%s", err, out)
 	}
 }

@@ -101,11 +101,15 @@ func ApplyCodexHeaders(req *http.Request, accountID, sessionID string) {
 	if sessionID != "" {
 		req.Header.Set("session_id", sessionID)
 	}
+	ApplyCodexAccountHeader(req, accountID)
+}
+
+// ApplyCodexAccountHeader stamps the selected workspace's ChatGPT-Account-ID
+// header and deletes any stale header (e.g. from CustomHeaders) when empty.
+func ApplyCodexAccountHeader(req *http.Request, accountID string) {
 	if accountID != "" {
 		req.Header.Set("ChatGPT-Account-ID", accountID)
 	} else {
-		// Prevent a provider's CustomHeaders from leaking a stale workspace header
-		// when the selected Codex account has no workspace ID.
 		req.Header.Del("ChatGPT-Account-ID")
 	}
 }
